@@ -333,7 +333,7 @@ chave e manda o pedido na hora.
 
 ```powershell
 # na máquina que controla — vale a partir da próxima conexão ao peer
-.\scripts\Enable-PrivacyMode.ps1 -PeerId 123456789 -SetDefault
+.\scripts\Enable-PrivacyMode.ps1 -PeerId "123 456 789" -SetDefault
 .\scripts\Enable-PrivacyMode.ps1 -PeerId 123456789 -Disable     # desliga
 .\scripts\Enable-PrivacyMode.ps1 -PeerId 123456789 -WhatIf      # simula
 ```

@@ -25,7 +25,8 @@
     (o padrao do RustDesk permite).
 
 .PARAMETER PeerId
-    ID do host a ser controlado (o nome do peers\<id>.toml).
+    ID do host a ser controlado, com ou sem espacos ("420 689 870" ou
+    420689870); o nome do peers\<id>.toml e o ID sem espacos.
 
 .PARAMETER SetDefault
     Grava tambem o padrao em RustDesk_default.toml, para peers novos.
@@ -39,7 +40,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_.@-]+$')][string]$PeerId,
+    [Parameter(Mandatory)][string]$PeerId,
     [switch]$SetDefault,
     [switch]$Disable,
     [switch]$Force
@@ -47,6 +48,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\lib\RustDeskToml.psm1') -Force
+
+# O RustDesk exibe o ID com espacos ("420 689 870"); o arquivo do peer e
+# peers\420689870.toml. Aceita as duas formas.
+$PeerId = $PeerId -replace '\s', ''
+if ($PeerId -notmatch '^[A-Za-z0-9_.@-]+$') {
+    throw "PeerId invalido: '$PeerId'. Passe so o ID do host, ex.: -PeerId '420 689 870'."
+}
 
 $cfgDir   = Join-Path $env:APPDATA 'RustDesk\config'
 $peerFile = Join-Path $cfgDir "peers\$PeerId.toml"
