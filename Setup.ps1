@@ -108,6 +108,7 @@ if ($precisaAdmin -and -not (Test-Elevated)) {
 $totalPassos = @($Install, $Configure, $Watchdog, $Power, $Herdr, $HerdrApp, $Privacy, [bool]$Password, $Test |
                  Where-Object { $_ }).Count
 $passoAtual  = 0
+$falhasDePasso = @()   # passos que falharam sem derrubar os seguintes
 
 function Write-Passo($titulo) {
     $script:passoAtual++
@@ -144,17 +145,39 @@ if ($Power) {
     & (Join-Path $PSScriptRoot 'scripts\Install-AwakeGuard.ps1')
 }
 
+# Antes do Herdr e do privacy mode: a senha e do nucleo do acesso remoto.
+# A senha permanente era o unico passo que -All nao fechava, e numa maquina
+# zerada isso fazia o setup terminar em [FALHA]. Com -Password o fluxo inteiro
+# vira um comando. Sem ela o comportamento e o de antes: o Test aponta o que
+# falta.
+if ($Password) {
+    Write-Passo 'Definindo a senha permanente'
+    & (Join-Path $PSScriptRoot 'scripts\Set-RustDeskPassword.ps1') -Password $Password
+}
+
 if ($Herdr) {
     Write-Passo 'Instalando e configurando o Herdr (terminal da sessao)'
-    $p = @{}
-    if ($SkipHerdrInstall) { $p['SkipInstall'] = $true }
-    $p['StartupTimeoutSeconds'] = $StartupTimeoutSeconds
-    $p['StartupPollMilliseconds'] = $StartupPollMilliseconds
-    & (Join-Path $PSScriptRoot 'scripts\Install-Herdr.ps1') @p
+    # O Herdr e outro produto, baixado de fora: se o instalador falhar (rede, modulo
+    # ausente), o RustDesk ja esta de pe e a senha, o privacy mode e a verificacao
+    # ainda precisam rodar. Sem o try, o ErrorActionPreference Stop derrubava o -All inteiro
+    # no passo 4 e a senha nunca era gravada (visto no Sandbox, 2026-12-11).
+    try {
+        $p = @{}
+        if ($SkipHerdrInstall) { $p['SkipInstall'] = $true }
+        $p['StartupTimeoutSeconds'] = $StartupTimeoutSeconds
+        $p['StartupPollMilliseconds'] = $StartupPollMilliseconds
+        & (Join-Path $PSScriptRoot 'scripts\Install-Herdr.ps1') @p
 
-    $p = @{}
-    if ($HerdrConfigFile) { $p['ConfigFile'] = $HerdrConfigFile }
-    & (Join-Path $PSScriptRoot 'scripts\Set-HerdrConfig.ps1') @p
+        $p = @{}
+        if ($HerdrConfigFile) { $p['ConfigFile'] = $HerdrConfigFile }
+        & (Join-Path $PSScriptRoot 'scripts\Set-HerdrConfig.ps1') @p
+    } catch {
+        $falhasDePasso += "Herdr: $($_.Exception.Message.Trim())"
+        Write-Host ''
+        Write-Host '  [FALHA] passo do Herdr nao concluiu; os demais passos seguem.' -ForegroundColor Red
+        Write-Host "  $($_.Exception.Message.Trim())" -ForegroundColor Red
+        Write-Host '  Repita depois com: .\Setup.ps1 -Herdr' -ForegroundColor Yellow
+    }
 }
 
 # Fora do -All de proposito: e um produto separado do 'herdr' de terminal, novo
@@ -172,15 +195,6 @@ if ($Privacy) {
     & (Join-Path $PSScriptRoot 'scripts\Enable-PrivacyMode.ps1')
 }
 
-# A senha permanente era o unico passo que -All nao fechava, e numa maquina
-# zerada isso fazia o setup terminar em [FALHA]. Com -Password o fluxo inteiro
-# vira um comando. Sem ela o comportamento e o de antes: o Test aponta o que
-# falta.
-if ($Password) {
-    Write-Passo 'Definindo a senha permanente'
-    & (Join-Path $PSScriptRoot 'scripts\Set-RustDeskPassword.ps1') -Password $Password
-}
-
 if ($Test) {
     Write-Passo 'Verificando'
     $p = @{}
@@ -188,4 +202,12 @@ if ($Test) {
     if ($HerdrConfigFile) { $p['HerdrConfigFile'] = $HerdrConfigFile }
     if ($ShowLogs)        { $p['ShowLogs']        = $true }
     & (Join-Path $PSScriptRoot 'scripts\Test-RustDeskSetup.ps1') @p
+}
+
+# Falha de passo tolerada nao pode sumir: repete no fim e reflete no codigo de saida.
+if ($falhasDePasso.Count -gt 0) {
+    Write-Host ''
+    Write-Host "Passos com falha ($($falhasDePasso.Count)):" -ForegroundColor Red
+    $falhasDePasso | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+    exit 1
 }
