@@ -582,6 +582,19 @@ It 'Setup.ps1 encaminha o prazo de inicializacao do Herdr' {
         'Setup.ps1 nao encaminha StartupPollMilliseconds'
 }
 
+It 'Setup.ps1 nao deixa a falha do Herdr derrubar a senha e a verificacao' {
+    $src = Get-Content -Raw -LiteralPath (Join-Path $repoRaiz 'Setup.ps1')
+    $i = $src.IndexOf('if ($Herdr) {')
+    $f = $src.IndexOf('if ($HerdrApp) {')
+    Assert-True ($i -ge 0 -and $f -gt $i) 'bloco do Herdr nao encontrado'
+    $bloco = $src.Substring($i, $f - $i)
+    Assert-True ($bloco -match 'try\s*\{' -and $bloco -match 'catch\s*\{' -and $bloco -match 'falhasDePasso') `
+        'o passo do Herdr precisa de try/catch que registre em falhasDePasso'
+    Assert-True ($src -match 'falhasDePasso\.Count -gt 0[\s\S]*exit 1') 'falha tolerada tem que virar exit 1 no fim'
+    Assert-True ($src.IndexOf('if ($Password) {') -ge 0 -and $src.IndexOf('if ($Password) {') -lt $i) `
+        'a senha tem que ser gravada antes do passo do Herdr'
+}
+
 
 Write-Host ''
 Write-Host '=== Testes: energia (notebook) ===' -ForegroundColor Cyan

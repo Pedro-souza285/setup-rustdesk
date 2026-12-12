@@ -37,6 +37,10 @@ segue manual (tampa, suspensão real, descarga, trigger de rede).
 Revisado em **2026-11-02**: o privacy mode virou padrão do `-All`. Entrou o item **10**, porque o
 recurso foi conferido no código e em testes, mas nunca numa sessão real.
 
+Revisado em **2026-12-11**: o `-All` rodou de ponta a ponta no **Windows Sandbox** (máquina
+zerada, PowerShell 5.1, sem bateria). Fecharam dois dos três caminhos do item **1** e o item **2**.
+Saíram um defeito do `Setup.ps1`, corrigido, e um mais sério, aberto como item **12**.
+
 Ordenado por **risco de morder**, não por esforço.
 
 ---
@@ -236,6 +240,23 @@ do Herdr, a escrita da senha e o `msiexec` do pin — desde que seja uma máquin
 sem Herdr previamente instalados, que é o que dá valor ao teste. **O relatório dessa execução
 fecha este item junto com o 0 e o 2.**
 
+**Revisão de 2026-12-11 — Sandbox, `-All` completo.**
+
+| O quê | Resultado |
+|---|---|
+| `msiexec` do pin (1.5.3) | **validado**: download, SHA-256, assinatura, instalação e serviço `Running` |
+| Escrita da senha permanente | **validada**: gravada nos dois perfis, idêntica |
+| Instalação do Herdr | **segue sem prova**: o instalador oficial falha no `Expand-Archive` |
+
+A causa da falha do Herdr no Sandbox está identificada, e **não** é o `PSModulePath`: o processo
+filho não acha `ArchiveResources.psd1` para a cultura `pt-BR` na imagem do Sandbox
+(`Import-LocalizedData`), e o instalador trata o erro como fatal. É ambiente, não o repositório.
+Falta uma VM com imagem completa.
+
+A mesma rodada mostrou que a exceção do Herdr **derrubava o `-All` no passo 4**, sem gravar a
+senha nem verificar. Corrigido: a senha é gravada antes, o passo do Herdr não é mais fatal e o
+`Setup.ps1` sai com código 1 listando o que falhou.
+
 ---
 
 ## 2. A correção da ordem do `-All` não foi validada em máquina zerada
@@ -253,6 +274,11 @@ menos provada.
 execução no notebook responde pelos três. O sinal a procurar na saída é específico: numa
 máquina zerada o `-All` **não** pode terminar com as 7 falhas de configuração; se terminar, a
 espera pelas configs nascerem não funcionou.
+
+**Revisão de 2026-12-11 — fechado pelo Sandbox.** A config do usuário **não** nasce nos 45 s de
+espera, e o `-Configure` a pula com aviso. Mesmo assim, ao fim do `-All` todas as chaves do
+`default.psd1` passaram nos dois perfis (usuário e serviço), e as 7 falhas antigas não
+apareceram. O aviso dos 45 s segue saindo numa máquina zerada.
 
 ---
 
@@ -550,6 +576,29 @@ pelo `hc`. O que ficou de fora:
 
 Se o primeiro item funcionar, o `hc` vira alternativa real ao `herdr` de terminal para quem
 só quer manter processos vivos, e a tabela do README merece uma linha a mais.
+
+---
+
+## 12. O `local.psd1` é gravado no arquivo errado
+
+Achado em 2026-12-11. O repositório trata `RustDesk.toml` como o `LocalConfig` do RustDesk, mas
+no `hbb_common` (`src/config.rs`) o `LocalConfig` é carregado de **`RustDesk_local.toml`**
+(sufixo `_local`). O `RustDesk.toml` é o `struct Config` (id, senha, salt, chaves), que **não tem
+`options`**.
+
+Consequências observadas:
+
+- no Sandbox, a seção `[options]` escrita pelo `-Configure` no `RustDesk.toml` do serviço **sumiu
+  depois de gravar a senha**; as 6 chaves reprovam na verificação nos dois perfis;
+- numa máquina já configurada, as 6 chaves estão no `RustDesk.toml` e **nenhuma** no
+  `RustDesk_local.toml`: a verificação dá PASS e o RustDesk não as lê de lá.
+
+Afeta `enable-check-update`, `enable-tcp-punch`, `enable-udp-punch`, `enable-ipv6-punch`,
+`disable-udp` e `allow-insecure-tls-fallback`. O item 9 registrou a primeira como aplicada.
+
+**Próximo passo:** conferir no código do `rustdesk` **qual config cada chave lê** (pode ser
+`LocalConfig` para umas e `Config2` para outras), corrigir `Set-RustDeskConfig.ps1`, a
+verificação, os testes, o `README.md` e o `CLAUDE.md`, e repetir o `-All` no Sandbox.
 
 ---
 
