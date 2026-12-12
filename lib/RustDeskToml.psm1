@@ -150,7 +150,7 @@ function Set-TomlOption {
     if ($changed) {
         # o backup vive aqui dentro de proposito: -WhatIf nao pode tocar no
         # disco, e backup de arquivo que nao vai mudar so gera lixo
-        if ($PSCmdlet.ShouldProcess($Path, 'gravar RustDesk2.toml')) {
+        if ($PSCmdlet.ShouldProcess($Path, "gravar $(Split-Path $Path -Leaf)")) {
             if (-not $NoBackup) {
                 Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force
                 $actions += "backup: $Path.bak"

@@ -14,6 +14,7 @@ diagnostics/
 # Nunca versionar: os RustDesk.toml carregam senha, salt e chaves do dispositivo
 RustDesk.toml
 RustDesk2.toml
+RustDesk_local.toml
 
 # Windows
 Thumbs.db

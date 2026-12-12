@@ -178,7 +178,7 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 
 Write-Output '=== INSTALLED NETWORK OPTIONS ==='
 foreach ($file in @(
-    "$env:APPDATA\RustDesk\config\RustDesk.toml",
+    "$env:APPDATA\RustDesk\config\RustDesk_local.toml",
     "$env:APPDATA\RustDesk\config\RustDesk2.toml"
 )) {
     Write-Output "--- $file ---"
@@ -192,8 +192,9 @@ foreach ($file in @(
 ```
 
 No setup deste repositorio, as opcoes de NAT punch pertencem ao
-`RustDesk.toml` (`LocalConfig`), enquanto `direct-server`,
-`direct-access-port` e `enable-lan-discovery` pertencem ao `RustDesk2.toml`
+`RustDesk_local.toml` (`LocalConfig`), enquanto `disable-udp`,
+`allow-insecure-tls-fallback`, `direct-server`, `direct-access-port` e
+`enable-lan-discovery` pertencem ao `RustDesk2.toml`
 (`Config`). Uma chave no arquivo errado pode ser ignorada sem erro.
 
 ### 5. Portas efemeras e processos

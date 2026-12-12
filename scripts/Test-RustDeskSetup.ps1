@@ -195,7 +195,7 @@ foreach ($alvo in @(
     }
 }
 
-# --- opcoes do RustDesk.toml (LocalConfig) ----------------------------
+# --- opcoes do RustDesk_local.toml (LocalConfig) ----------------------
 # Arquivo diferente do RustDesk2.toml acima. Uma chave de LocalConfig escrita
 # no arquivo errado e ignorada em silencio, entao vale conferir onde ela caiu.
 $localFile = Join-Path $PSScriptRoot '..\config\local-custom.psd1'
@@ -205,17 +205,17 @@ if (-not (Test-Path -LiteralPath $localFile)) {
 if (Test-Path -LiteralPath $localFile) {
     $esperadoLocal = Import-RustDeskConfigFile -Path $localFile
     if ($esperadoLocal.Count -gt 0) {
-        Write-Host "  --- RustDesk.toml (conforme $(Split-Path $localFile -Leaf)) ---" -ForegroundColor DarkGray
+        Write-Host "  --- RustDesk_local.toml (conforme $(Split-Path $localFile -Leaf)) ---" -ForegroundColor DarkGray
         foreach ($alvo in @(
-            @{ Nome = 'usuario'; Arquivo = $paths.UserPassword;    Protegido = $false },
-            @{ Nome = 'servico'; Arquivo = $paths.ServicePassword; Protegido = $true  }
+            @{ Nome = 'usuario'; Arquivo = $paths.UserLocalConfig;    Protegido = $false },
+            @{ Nome = 'servico'; Arquivo = $paths.ServiceLocalConfig; Protegido = $true  }
         )) {
             if ($alvo.Protegido -and -not $elevated) {
-                Test-Item "RustDesk.toml do $($alvo.Nome) legivel" 'aviso' 'requer Administrador'
+                Test-Item "RustDesk_local.toml do $($alvo.Nome) legivel" 'aviso' 'requer Administrador'
                 continue
             }
             if (-not (Test-Path -LiteralPath $alvo.Arquivo)) {
-                Test-Item "RustDesk.toml do $($alvo.Nome) existe" 'aviso' 'nasce na primeira execucao naquele perfil'
+                Test-Item "RustDesk_local.toml do $($alvo.Nome) existe" 'aviso' 'rode .\Setup.ps1 -Configure'
                 continue
             }
             foreach ($k in $esperadoLocal.Keys) {
