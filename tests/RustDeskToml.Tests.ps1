@@ -144,8 +144,32 @@ It 'config local explicita os caminhos de NAT traversal' {
     foreach ($chave in 'enable-tcp-punch', 'enable-udp-punch', 'enable-ipv6-punch') {
         Assert-Equal 'Y' $local[$chave] "$chave deveria estar habilitado"
     }
-    Assert-Equal 'N' $local['disable-udp'] 'UDP nao deveria estar desabilitado'
-    Assert-Equal 'N' $local['allow-insecure-tls-fallback'] 'fallback TLS inseguro deveria estar desabilitado'
+    $remoto = Import-RustDeskConfigFile -Path (Join-Path $repoRaiz 'config\default.psd1')
+    Assert-Equal 'N' $remoto['disable-udp'] 'UDP nao deveria estar desabilitado'
+    Assert-Equal 'N' $remoto['allow-insecure-tls-fallback'] 'fallback TLS inseguro deveria estar desabilitado'
+    foreach ($chave in 'disable-udp', 'allow-insecure-tls-fallback') {
+        Assert-True (-not $local.ContainsKey($chave)) "$chave e lida do Config, nao pode estar no local.psd1"
+    }
+}
+
+It 'LocalConfig vai para RustDesk_local.toml, nunca para o RustDesk.toml' {
+    $paths = Get-RustDeskPaths
+    Assert-True ($paths.UserLocalConfig -like '*\RustDesk_local.toml') 'caminho do usuario errado'
+    Assert-True ($paths.ServiceLocalConfig -like '*\RustDesk_local.toml') 'caminho do servico errado'
+    foreach ($arq in 'Set-RustDeskConfig.ps1', 'Test-RustDeskSetup.ps1') {
+        $src = Get-Content -Raw -LiteralPath (Join-Path $repoRaiz "scripts\$arq")
+        Assert-True ($src -match 'UserLocalConfig' -and $src -match 'ServiceLocalConfig') "$arq nao usa o RustDesk_local.toml"
+    }
+}
+
+It 'Set-TomlOption preenche um RustDesk_local.toml recem-criado' {
+    $f = Join-Path ([System.IO.Path]::GetTempPath()) "local-$([guid]::NewGuid().ToString('N')).toml"
+    $script:tmpFiles += $f
+    New-Item -ItemType File -Path $f -Force | Out-Null
+    $r = Set-TomlOption -Path $f -Options @{ 'enable-check-update' = 'N' } -NoBackup
+    Assert-True $r.Changed 'deveria ter gravado'
+    Assert-Equal 'N' (Get-TomlOption -Path $f -Key 'enable-check-update')
+    Assert-True (-not (Test-TomlBom -Path $f)) 'gravou com BOM'
 }
 
 It 'arquivo inexistente e reportado, nao explode' {
@@ -323,7 +347,7 @@ It 'sem alteracao a fazer, nao cria backup' {
 }
 
 Write-Host ''
-Write-Host '=== Testes: RustDesk.toml (LocalConfig), o arquivo com a senha ===' -ForegroundColor Cyan
+Write-Host '=== Testes: RustDesk.toml, o arquivo com a senha ===' -ForegroundColor Cyan
 
 # O RustDesk.toml nao tem secao [options] e guarda hash de senha, salt e as
 # chaves do dispositivo em chaves de topo. Escrever ali e o caminho de
@@ -961,7 +985,7 @@ It 'Get-WindowsPowerShellModulePath tira so a pasta de modulos embutidos do 7' {
 
 It 'os instaladores de terceiros rodam pelo helper, nao por Start-Process cru' {
     foreach ($arq in 'Install-Herdr.ps1', 'Install-HerdrApp.ps1') {
-        $src = Get-Content -Raw -LiteralPath (Join-Path $scriptsDir $arq)
+        $src = Get-Content -Raw -LiteralPath (Join-Path $repoRaiz "scripts\$arq")
         Assert-True ($src -match 'Start-WindowsPowerShellFile') "$arq nao usa o helper"
         Assert-True ($src -notmatch "Start-Process -FilePath 'powershell\.exe'") "$arq voltou a chamar powershell.exe direto"
     }

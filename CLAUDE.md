@@ -71,9 +71,10 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
   `version-custom`, `herdr-custom`, `power-custom`), que têm precedência e são ignorados
   pelo git. Não edite os defaults para preferência local.
 - **`config/default.psd1` e `config/local.psd1` não são intercambiáveis.** O RustDesk lê
-  `RustDesk2.toml` por `Config` e `RustDesk.toml` por `LocalConfig`; chave no arquivo
+  `RustDesk2.toml` por `Config` e `RustDesk_local.toml` por `LocalConfig`; chave no arquivo
   errado é **ignorada em silêncio**, sem erro. `enable-check-update` só vale no
-  `RustDesk.toml`, `allow-auto-update` só no `RustDesk2.toml`. Confira no código do
+  `RustDesk_local.toml`, `allow-auto-update` só no `RustDesk2.toml`. O `RustDesk.toml` é
+  id, senha e chaves: não tem `[options]`. Confira no código do
   RustDesk antes de mover uma chave de um para o outro.
 - **A versão do RustDesk é fixada** em `config/version.psd1`, com SHA-256 e assinatura
   conferidos antes de executar o instalador. Ao subir a versão, troque `Version` **e**

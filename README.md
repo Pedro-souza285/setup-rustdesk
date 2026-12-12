@@ -168,14 +168,15 @@ São quatro arquivos de configuração, e a diferença entre eles não é cosmé
 | Arquivo | Governa | Vai parar em |
 |---|---|---|
 | `config/default.psd1` | opções do RustDesk | `RustDesk2.toml` (as duas) |
-| `config/local.psd1` | opções de `LocalConfig` | `RustDesk.toml` (as duas) |
+| `config/local.psd1` | opções de `LocalConfig` | `RustDesk_local.toml` (as duas) |
 | `config/version.psd1` | versão fixada e hash do `.msi` | nada — é lido na instalação |
 | `config/herdr.psd1` | opções do Herdr | `config.toml` do Herdr |
 
 **`default.psd1` e `local.psd1` não são intercambiáveis.** O RustDesk lê `RustDesk2.toml`
-por `Config` e `RustDesk.toml` por `LocalConfig`; uma chave escrita no arquivo errado é
+por `Config` e `RustDesk_local.toml` por `LocalConfig`; uma chave escrita no arquivo errado é
 ignorada em silêncio, sem erro nenhum. `enable-check-update` é uma dessas — só vale no
-`RustDesk.toml`.
+`RustDesk_local.toml`. O `RustDesk.toml` (sem sufixo) não é nenhuma das duas: guarda id,
+senha e chaves, não tem `[options]`, e o que se escreve ali some quando o RustDesk o regrava.
 
 Para mudar sem sujar o repositório:
 
@@ -239,7 +240,8 @@ caminho que não passa por lá:
 O ID continua funcionando: isto **adiciona** um caminho, não substitui o existente.
 
 As opções de punch ficam em `config/local.psd1` porque pertencem ao `LocalConfig`
-(`RustDesk.toml`). Elas não forçam conexão direta nem desligam o relay: se o NAT, o
+(`RustDesk_local.toml`); `disable-udp` e `allow-insecure-tls-fallback` ficam em
+`config/default.psd1` porque o RustDesk as lê do `Config`. Elas não forçam conexão direta nem desligam o relay: se o NAT, o
 firewall ou a rede não permitirem P2P, o RustDesk continua usando relay como fallback.
 
 - **Mesma rede:** resolvido, e confirmado na prática — pelo IP local a sessão abre
@@ -428,7 +430,7 @@ diferentes:
 | Chave | Arquivo | O que desliga |
 |---|---|---|
 | `allow-auto-update = 'N'` | `RustDesk2.toml` (`Config`) | a atualização automática em si |
-| `enable-check-update = 'N'` | `RustDesk.toml` (`LocalConfig`) | a checagem por nova versão |
+| `enable-check-update = 'N'` | `RustDesk_local.toml` (`LocalConfig`) | a checagem por nova versão |
 
 A primeira é o que importa: uma atualização no meio de um acesso remoto derruba a sessão e
 mexe no serviço. A segunda evita até a consulta.
@@ -1183,7 +1185,7 @@ o histórico da conversa, use o `Show-AgentTranscript.ps1`.
 ```
 Setup.ps1                       orquestrador
 config/default.psd1             opções do RustDesk (copie para custom.psd1)
-config/local.psd1               opções do RustDesk.toml (copie para local-custom.psd1)
+config/local.psd1               opções do RustDesk_local.toml (copie para local-custom.psd1)
 config/version.psd1             versão fixada + SHA-256 do instalador
 config/herdr.psd1               opções do Herdr (copie para herdr-custom.psd1)
 config/power.psd1               energia em notebook (copie para power-custom.psd1)

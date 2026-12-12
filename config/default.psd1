@@ -86,4 +86,17 @@
     # Atualizacao automatica desligada: uma atualizacao no meio de um acesso
     # remoto derruba a sessao e pode mexer no servico.
     'allow-auto-update'                = 'N'
+
+    # --- caminho de rede ------------------------------------------------
+    # Parecem vizinhas das chaves de punch do local.psd1, mas o RustDesk as le
+    # do Config (este arquivo), nao do LocalConfig.
+    #
+    # O transporte UDP e necessario para o melhor caminho de NAT traversal.
+    # N explicito evita que uma mudanca de default de versao o desabilite.
+    'disable-udp'                      = 'N'
+
+    # Nao permitir fallback TLS inseguro em redes com proxy ou inspecao TLS.
+    # Se uma rede quebrar a conexao segura, o relay deve falhar de forma
+    # visivel, nao aceitar um transporte menos seguro.
+    'allow-insecure-tls-fallback'      = 'N'
 }

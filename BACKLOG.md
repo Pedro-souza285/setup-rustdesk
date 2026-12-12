@@ -579,26 +579,27 @@ só quer manter processos vivos, e a tabela do README merece uma linha a mais.
 
 ---
 
-## 12. O `local.psd1` é gravado no arquivo errado
+## 12. ~~O `local.psd1` é gravado no arquivo errado~~ — corrigido em 2026-12-12
 
-Achado em 2026-12-11. O repositório trata `RustDesk.toml` como o `LocalConfig` do RustDesk, mas
-no `hbb_common` (`src/config.rs`) o `LocalConfig` é carregado de **`RustDesk_local.toml`**
-(sufixo `_local`). O `RustDesk.toml` é o `struct Config` (id, senha, salt, chaves), que **não tem
-`options`**.
+Achado em 2026-12-11. O repositório tratava o `RustDesk.toml` como o `LocalConfig`, mas o
+`LocalConfig` é o **`RustDesk_local.toml`**; o `RustDesk.toml` guarda id, senha e chaves, não tem
+`options`, e o que se escrevia ali sumia quando o RustDesk o regravava. A verificação olhava o
+mesmo arquivo errado, então dava PASS.
 
-Consequências observadas:
+Conferido no código da 1.5.3 quem lê cada chave:
 
-- no Sandbox, a seção `[options]` escrita pelo `-Configure` no `RustDesk.toml` do serviço **sumiu
-  depois de gravar a senha**; as 6 chaves reprovam na verificação nos dois perfis;
-- numa máquina já configurada, as 6 chaves estão no `RustDesk.toml` e **nenhuma** no
-  `RustDesk_local.toml`: a verificação dá PASS e o RustDesk não as lê de lá.
+| Chave | Lida por | Arquivo |
+|---|---|---|
+| `enable-check-update`, `enable-tcp-punch`, `enable-udp-punch`, `enable-ipv6-punch` | `LocalConfig` | `RustDesk_local.toml` (`local.psd1`) |
+| `disable-udp`, `allow-insecure-tls-fallback` | `Config` | `RustDesk2.toml` (`default.psd1`) |
 
-Afeta `enable-check-update`, `enable-tcp-punch`, `enable-udp-punch`, `enable-ipv6-punch`,
-`disable-udp` e `allow-insecure-tls-fallback`. O item 9 registrou a primeira como aplicada.
+No Sandbox, o `-All` passou a terminar com uma falha só (o Herdr, item 1), e as chaves
+continuaram lá depois de reiniciar o serviço.
 
-**Próximo passo:** conferir no código do `rustdesk` **qual config cada chave lê** (pode ser
-`LocalConfig` para umas e `Config2` para outras), corrigir `Set-RustDeskConfig.ps1`, a
-verificação, os testes, o `README.md` e o `CLAUDE.md`, e repetir o `-All` no Sandbox.
+**Falta:** rodar `.\Setup.ps1 -Configure` nas máquinas já configuradas. Até lá as quatro chaves
+do `LocalConfig` não valem nelas. As linhas antigas no `RustDesk.toml` são inofensivas. Quem tem
+`local-custom.psd1` com `disable-udp` ou `allow-insecure-tls-fallback` precisa movê-las para o
+`custom.psd1`.
 
 ---
 

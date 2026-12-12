@@ -47,9 +47,11 @@ $log += "opcoes carregadas de: $(Resolve-Path $ConfigFile)"
 $log += "chaves a aplicar: $($options.Count)"
 
 # --- opcoes do OUTRO arquivo de config --------------------------------
-# RustDesk2.toml e RustDesk.toml sao lidos por objetos diferentes (Config e
-# LocalConfig). Uma chave escrita no arquivo errado nao da erro: e ignorada
-# em silencio. 'enable-check-update' e uma dessas - so vale no RustDesk.toml.
+# RustDesk2.toml e RustDesk_local.toml sao lidos por objetos diferentes (Config
+# e LocalConfig). Uma chave escrita no arquivo errado nao da erro: e ignorada
+# em silencio. 'enable-check-update' e uma dessas - so vale no
+# RustDesk_local.toml. O RustDesk.toml (sem sufixo) NAO e LocalConfig: guarda
+# id, senha e chaves, nao tem [options] e o RustDesk o regrava sem elas.
 if (-not $LocalConfigFile) {
     $lcustom  = Join-Path $PSScriptRoot '..\config\local-custom.psd1'
     $ldefault = Join-Path $PSScriptRoot '..\config\local.psd1'
@@ -95,22 +97,27 @@ foreach ($target in @(
     $log += "  alterado: $($r.Changed)"
 }
 
-# --- editar os DOIS RustDesk.toml (LocalConfig) -----------------------
-# Mesmo par usuario/servico, arquivo diferente. Estes guardam hash de senha,
-# salt e as chaves do dispositivo: a lib so mexe nas chaves pedidas dentro de
-# [options] e preserva o resto, e o .bak que ela cria carrega os mesmos
-# segredos - por isso *.bak esta no .gitignore.
+# --- editar os DOIS RustDesk_local.toml (LocalConfig) -----------------
+# Mesmo par usuario/servico, arquivo diferente. Ao contrario do RustDesk2.toml,
+# e criado aqui quando falta: numa maquina zerada o RustDesk demora a grava-lo
+# (no perfil do servico pode nem chegar a isso) e todo campo do LocalConfig tem
+# valor padrao, entao um arquivo so com [options] e valido.
 if ($localOptions.Count -gt 0) {
     foreach ($target in @(
-        @{ Nome = 'USUARIO'; Arquivo = $paths.UserPassword },
-        @{ Nome = 'SERVICO'; Arquivo = $paths.ServicePassword }
+        @{ Nome = 'USUARIO'; Arquivo = $paths.UserLocalConfig },
+        @{ Nome = 'SERVICO'; Arquivo = $paths.ServiceLocalConfig }
     )) {
-        $log += "--- RustDesk.toml do $($target.Nome): $($target.Arquivo) ---"
-        if (-not (Test-Path -LiteralPath $target.Arquivo)) {
-            $log += '  ARQUIVO NAO EXISTE - o RustDesk o cria na primeira execucao naquele perfil.'
-            continue
+        $log += "--- RustDesk_local.toml do $($target.Nome): $($target.Arquivo) ---"
+        $criar = -not (Test-Path -LiteralPath $target.Arquivo)
+        if ($criar) {
+            if ($simulando) {
+                $log += '  [SIMULACAO] arquivo nao existe - seria criado'
+                continue
+            }
+            New-Item -ItemType File -Path $target.Arquivo -Force | Out-Null
+            $log += '  arquivo nao existia - criado'
         }
-        $r = Set-TomlOption -Path $target.Arquivo -Options $localOptions -WhatIf:$simulando
+        $r = Set-TomlOption -Path $target.Arquivo -Options $localOptions -NoBackup:$criar -WhatIf:$simulando
         $r.Actions | ForEach-Object { $log += "  $_" }
         $log += "  alterado: $($r.Changed)"
     }
