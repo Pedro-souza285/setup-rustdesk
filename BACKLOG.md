@@ -41,6 +41,10 @@ Revisado em **2026-12-11**: o `-All` rodou de ponta a ponta no **Windows Sandbox
 zerada, PowerShell 5.1, sem bateria). Fecharam dois dos três caminhos do item **1** e o item **2**.
 Saíram um defeito do `Setup.ps1`, corrigido, e um mais sério, aberto como item **12**.
 
+Revisado em **2026-12-12**: o pin do RustDesk subiu para **1.5.5** (release de 2026-12-08) após
+conferência do MSI, hash SHA-256 e assinatura Authenticode. O assunto do certificado passou de
+`CN=PURSLANE` para `CN=Purslane`, com o mesmo número de registro.
+
 Ordenado por **risco de morder**, não por esforço.
 
 ---
