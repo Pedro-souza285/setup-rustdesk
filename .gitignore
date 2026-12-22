@@ -19,6 +19,9 @@ diagnostics/
 *.toml.*
 peers/
 
+# Preferencia local do macOS, como os *-custom.psd1
+config/macos/*-custom.conf
+
 # Windows
 Thumbs.db
 desktop.ini

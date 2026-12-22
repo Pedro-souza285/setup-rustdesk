@@ -14,3 +14,7 @@
 # LICENSE nao tem extensao: sem regra, o autocrlf converteria no checkout e o
 # arquivo no disco divergiria do blob. LF e o formato canonico dele.
 LICENSE text eol=lf
+
+# macOS: config lida por shell e o comando falso dos testes, sem extensao.
+config/macos/*.conf text eol=lf
+tests/macos/stub text eol=lf

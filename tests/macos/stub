@@ -1,0 +1,11 @@
+#!/bin/bash
+# Comando falso dos testes: stub() cria um link com o nome do comando para este
+# arquivo, e o corpo fica ao lado, em '.<nome>'. Um so executavel, porque o macOS
+# inspeciona cada executavel novo na primeira execucao, e isso leva segundos.
+n="${0##*/}"
+# O RustDesk falso recebe a senha no argumento: nao vai para o registro.
+[ "$n" = RustDesk ] || printf '%s\n' "$n $*" >> "$CALLS"
+d="${0%/*}"
+# Link para outro comando falso: o corpo esta ao lado do primeiro.
+[ -f "$d/.$n" ] || d="$(dirname "$(readlink "$0")")"
+. "$d/.$n"
