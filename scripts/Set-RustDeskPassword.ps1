@@ -66,14 +66,15 @@ if (-not $Password) {
     try {
         $p1 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b1)
         $p2 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2)
-        if ($p1 -ne $p2)      { throw 'as senhas nao conferem.' }
-        if ($p1.Length -lt 8) { throw 'senha curta demais (minimo 8 caracteres).' }
+        if ($p1 -ne $p2) { throw 'as senhas nao conferem.' }
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b1)
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2)
         Remove-Variable p1, p2 -ErrorAction SilentlyContinue
     }
 }
+
+if ($Password.Length -lt 8) { throw 'senha curta demais (minimo 8 caracteres).' }
 
 if (-not $PSCmdlet.ShouldProcess('rustdesk --password', 'definir a senha permanente')) { return }
 
@@ -83,9 +84,11 @@ try {
 
     # Start-Process, nao '& rustdesk --password $claro': o operador de chamada
     # deixaria a linha montada no historico de comandos desta sessao.
+    # O escape e obrigatorio: com espaco na senha o RustDesk recebe argumentos
+    # demais e sai calado; com aspa dupla ele grava OUTRA senha e diz 'Done!'.
     $saidaFile = [System.IO.Path]::GetTempFileName()
     try {
-        $p = Start-Process -FilePath $paths.Exe -ArgumentList @('--password', $claro) `
+        $p = Start-Process -FilePath $paths.Exe -ArgumentList "--password $(ConvertTo-NativeArgument -Value $claro)" `
                 -Wait -PassThru -NoNewWindow -RedirectStandardOutput $saidaFile
         $saida = (Get-Content -LiteralPath $saidaFile -Raw -ErrorAction SilentlyContinue)
     } finally {
@@ -107,6 +110,6 @@ if ($texto -match 'Done!') {
 } elseif ($texto -match 'privileges required') {
     throw "o RustDesk recusou: $texto"
 } else {
-    Write-Host "  AVISO: resposta inesperada do RustDesk: '$texto'" -ForegroundColor Yellow
-    Write-Host '  verifique com: .\Setup.ps1 -Test' -ForegroundColor Yellow
+    # Erro de IPC cai aqui: o RustDesk o imprime e sai com 0.
+    throw "a senha NAO foi confirmada pelo RustDesk (resposta: '$texto'). Confira se o servico esta rodando e repita."
 }

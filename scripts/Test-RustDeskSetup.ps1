@@ -13,7 +13,7 @@
     perfil do usuario e e verificada sem elevacao.
 
 .PARAMETER ShowLogs
-    Inclui as ultimas linhas dos logs do RustDesk e do Herdr.
+    Inclui as ultimas linhas dos logs do RustDesk e do Herdr, sem IDs nem IPs.
 
 .PARAMETER SkipHerdr
     Nao verifica a metade Herdr da stack.
@@ -65,6 +65,21 @@ function Test-Item($nome, $ok, $detalhe = '') {
         $script:falhas++
     }
     if ($detalhe) { Write-Host "          $detalhe" -ForegroundColor DarkGray }
+}
+
+# Ausente nao e errado por si: gravar o valor padrao pela interface remove a
+# chave, e cobrar o literal reprovaria uma maquina certa. A regra de cada chave
+# esta em Test-RustDeskOptionValue (lib).
+function Test-Opcao($perfil, $chave, $esperado, $atual) {
+    $ok  = Test-RustDeskOptionValue -Key $chave -Expected $esperado -Actual $atual
+    $det = if ($null -eq $atual) {
+               if ($ok) { 'ausente - equivale ao padrao do RustDesk' } else { 'ausente do arquivo' }
+           } elseif (-not $ok) {
+               "encontrado: '$atual'"
+           } else { '' }
+    # O watchdog so corrige a config do servico.
+    if (-not $ok -and $chave -eq 'stop-service' -and $perfil -eq 'usuario') { $det += ' - corrija com .\Setup.ps1 -Configure' }
+    Test-Item "${perfil}: $chave = '$esperado'" $ok $det
 }
 
 $paths    = Get-RustDeskPaths
@@ -182,16 +197,7 @@ foreach ($alvo in @(
 
     foreach ($k in $esperado.Keys) {
         $atual = Get-TomlOption -Path $alvo.Arquivo -Key $k
-        # stop-service ausente e o estado canonico de "ligado": para religar o
-        # servico o proprio RustDesk grava stop-service = '', que remove a
-        # chave, e so para o servico com 'Y' explicito. Cobrar 'N' literal
-        # reprovaria toda maquina cujo servico ja foi religado pela interface.
-        if ($k -eq 'stop-service' -and $esperado[$k] -eq 'N' -and $null -eq $atual) {
-            Test-Item "$($alvo.Nome): $k = '$($esperado[$k])'" $true 'ausente - equivale a N (e como o RustDesk grava ao religar)'
-            continue
-        }
-        Test-Item "$($alvo.Nome): $k = '$($esperado[$k])'" ($atual -eq $esperado[$k]) `
-            $(if ($null -eq $atual) { 'ausente do arquivo' } elseif ($atual -ne $esperado[$k]) { "encontrado: '$atual'" } else { '' })
+        Test-Opcao $alvo.Nome $k $esperado[$k] $atual
     }
 }
 
@@ -220,8 +226,7 @@ if (Test-Path -LiteralPath $localFile) {
             }
             foreach ($k in $esperadoLocal.Keys) {
                 $atual = Get-TomlOption -Path $alvo.Arquivo -Key $k
-                Test-Item "$($alvo.Nome): $k = '$($esperadoLocal[$k])'" ($atual -eq $esperadoLocal[$k]) `
-                    $(if ($null -eq $atual) { 'ausente do arquivo' } elseif ($atual -ne $esperadoLocal[$k]) { "encontrado: '$atual'" } else { '' })
+                Test-Opcao $alvo.Nome $k $esperadoLocal[$k] $atual
             }
         }
     }
@@ -247,6 +252,7 @@ Test-Item 'cliente: padrao para peers novos' $(if ($pmValor -match '^"?Y"?$') { 
 # Conta em vez de listar: esta saida e colada em issue, e o ID do peer nao vai junto.
 $pmDir = Join-Path $paths.UserConfigDir 'peers'
 $pmPeers = @(if (Test-Path -LiteralPath $pmDir) { Get-ChildItem -LiteralPath $pmDir -Filter '*.toml' -File })
+$idsConhecidos = @($pmPeers | ForEach-Object { $_.BaseName })
 if ($pmPeers.Count -gt 0) {
     $pmDesligados = @($pmPeers | Where-Object { (Get-TomlOption -Path $_.FullName -Key 'privacy_mode') -ne 'true' })
     Test-Item "cliente: privacy mode ligado nos peers conhecidos ($($pmPeers.Count))" `
@@ -308,6 +314,12 @@ if ($script:senhaMtime.Count -gt 0) {
 Write-Host ''
 Write-Host 'Watchdog' -ForegroundColor Cyan
 Test-Item 'script do watchdog instalado' (Test-Path -LiteralPath $paths.WatchdogScript) $paths.WatchdogScript
+
+# Lugar antigo dos scripts de SYSTEM. Quem criou a pasta antes do setup e dono do
+# que a tarefa executa: escalada de usuario comum para SYSTEM.
+$legados = @($paths.LegacyWatchdogScript, $paths.LegacyAwakeScript | Where-Object { Test-Path -LiteralPath $_ })
+Test-Item 'nenhum script de SYSTEM em ProgramData' ($legados.Count -eq 0) `
+    $(if ($legados.Count) { "$($legados -join ', ') - rode .\Setup.ps1 -Watchdog (e -Power em notebook) para mover" } else { '' })
 
 # Sem elevacao, Get-ScheduledTask devolve vazio para tarefas de SYSTEM em vez
 # de negar acesso - um falso negativo silencioso. So afirma ausencia se elevado.
@@ -510,8 +522,9 @@ foreach ($p in $procs) {
     # 'rustdesk --password <senha>' e 'rustdesk --set-unlock-pin <pin>' carregam
     # o segredo em claro na linha de comando. A janela e curta (o processo sai
     # logo), mas se a verificacao cair dentro dela o segredo iria para a tela e
-    # para qualquer log que capture esta saida. Redigido antes de imprimir.
-    $cmd = $cmd -replace '(--password|--set-unlock-pin)\s+\S+', '$1 <REDIGIDO>'
+    # para qualquer log que capture esta saida. Redigido antes de imprimir, assim
+    # como o ID em '--connect <id>'.
+    $cmd = Hide-RustDeskIdentity -Text $cmd -KnownIds $idsConhecidos
     Write-Host "          PID $($p.ProcessId) sessao $($p.SessionId)  $cmd" -ForegroundColor DarkGray
 }
 
@@ -646,7 +659,7 @@ if ($ShowLogs) {
             Sort-Object LastWriteTime -Descending | Select-Object -First 3 | ForEach-Object {
                 Write-Host "  >>> $($_.FullName)" -ForegroundColor DarkGray
                 Get-Content -LiteralPath $_.FullName -Tail 8 |
-                    ForEach-Object { Write-Host "      $_" -ForegroundColor DarkGray }
+                    ForEach-Object { Write-Host "      $(Hide-RustDeskIdentity -Text $_ -KnownIds $idsConhecidos)" -ForegroundColor DarkGray }
             }
     }
 }
@@ -671,3 +684,6 @@ if ($script:falhas -eq 0) {
     Write-Host "=== $script:falhas falha(s), $script:avisos aviso(s) ===" -ForegroundColor Red
     exit 1
 }
+# Explicito: sem ele o Setup.ps1 leria o $LASTEXITCODE do ultimo programa que esta
+# verificacao chamou (sc.exe, powercfg, herdr).
+exit 0

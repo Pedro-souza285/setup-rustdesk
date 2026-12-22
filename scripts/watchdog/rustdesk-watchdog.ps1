@@ -7,10 +7,10 @@
     de uma suspensao e quando o Windows conecta numa rede. Verifica, nesta ordem:
       1. o binario existe;
       2. o servico existe (reinstala se sumiu);
-      3. o servico esta Running (inicia se caiu);
-      4. o StartType e Automatic;
-      5. as recovery actions do SCM existem (reinicio automatico apos falha);
-      6. nenhuma das configs tem stop-service = 'Y';
+      3. a config do servico nao tem stop-service = 'Y';
+      4. o servico esta Running (inicia se caiu);
+      5. o StartType e Automatic;
+      6. as recovery actions do SCM existem (reinicio automatico apos falha);
       7. o servico enxerga o IPv6 (so quando a maquina tem IPv6 global);
       8. o firewall deixa o RustDesk receber conexao em todos os perfis.
 
@@ -19,15 +19,22 @@
     para abrir e o atraso ate o servidor de relay somado a cada quadro. O
     perfil Publico conta - e nele que um notebook fica num Wi-Fi de fora.
 
-    O item 5 existe porque o servico e recriado do zero mais vezes do que
+    O item 6 existe porque o servico e recriado do zero mais vezes do que
     parece. "Parar servico" na interface do RustDesk faz sc delete, e "Iniciar
     servico" faz sc create - um servico novo, sem recovery actions. O proprio
     item 2 deste watchdog cai no mesmo caminho (--install-service). Sem recovery,
     uma queda so e corrigida na proxima passada daqui, em ate N minutos, em
     vez de 5 s pelo SCM.
 
-    O item 6 importa porque um servico "OK" com stop-service = 'Y' na config
+    O item 3 importa porque um servico "OK" com stop-service = 'Y' na config
     recusa conexoes: o acesso remoto fica morto com todos os indicadores verdes.
+    Vem antes de iniciar o servico, e com ele no ar para, edita e sobe de novo:
+    o RustDesk le a opcao uma vez e a guarda em memoria, entao trocar so o
+    arquivo nao religa nada, e a proxima gravacao dele devolveria o 'Y'.
+
+    So a config do SERVICO e tocada. A do usuario fica numa pasta que ele
+    controla, e gravar la como SYSTEM seguiria qualquer link posto no caminho;
+    um 'Y' nela aparece na verificacao (Setup.ps1).
 
     O item 7 existe por uma corrida no boot: o servico e AUTO_START e sobe
     antes de a rede ficar pronta. O log mostra 'Failed to bind IPv6 socket ...
@@ -55,7 +62,7 @@
 
 $exe       = '__EXE__'
 $logFile   = '__LOGFILE__'
-$cfgFiles  = @(__CFGFILES__)
+$svcConfig = '__SVCCONFIG__'
 $svcLogDir = '__SVCLOGDIR__'
 $maxLogMB  = 1
 $keepLines = 2000
@@ -150,6 +157,57 @@ function Get-EpochStamp {
     return "$boot|$rs"
 }
 
+function Test-EmSessao {
+    # Parar ou reiniciar o servico derruba quem estiver conectado. O connection
+    # manager (--cm) so existe enquanto ha sessao remota.
+    return [bool](Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue |
+                  Where-Object { $_.CommandLine -match '--cm' })
+}
+
+function Repair-StopService {
+    # Troca stop-service = 'Y' por 'N' com o servico PARADO. Quem chama inicia o
+    # servico em seguida, em todos os caminhos.
+    param([string]$Cfg)
+    if (-not $Cfg -or -not (Test-Path -LiteralPath $Cfg)) { return }
+
+    $padrao = '^\s*stop-service\s*=\s*(["''])Y\1\s*$'
+    # ReadAllLines com UTF-8 explicito, nao Get-Content: no PowerShell 5.1 (que e
+    # quem roda isto, como SYSTEM) Get-Content sem -Encoding le ANSI, e regravar
+    # em UTF-8 logo abaixo corromperia qualquer acento do arquivo.
+    $linhas = [System.IO.File]::ReadAllLines($Cfg, [System.Text.Encoding]::UTF8)
+    if (@($linhas | Where-Object { $_ -match $padrao }).Count -eq 0) { return }
+
+    Write-Log "AVISO: stop-service = 'Y' em $Cfg (acesso remoto desabilitado)."
+    $s = Get-Service -Name rustdesk -ErrorAction SilentlyContinue
+    if ($s -and $s.Status -ne 'Stopped') {
+        if (Test-EmSessao) {
+            Write-Log 'Ha sessao remota ativa. Correcao adiada para a proxima passada.'
+            return
+        }
+        # Pelo SCM: matar o processo dispararia as recovery actions no meio da edicao.
+        Stop-Service -Name rustdesk -Force -ErrorAction SilentlyContinue
+        try {
+            $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        } catch {
+            Write-Log 'ERRO: o servico nao parou em 30s. Config nao alterada.'
+            return
+        }
+    }
+    try {
+        # Reler: o servico pode ter regravado o arquivo ao sair.
+        $linhas = [System.IO.File]::ReadAllLines($Cfg, [System.Text.Encoding]::UTF8)
+        $novo   = @($linhas | ForEach-Object { if ($_ -match $padrao) { "stop-service = 'N'" } else { $_ } })
+        Copy-Item -LiteralPath $Cfg -Destination "$Cfg.watchdog.bak" -Force -ErrorAction Stop
+        # UTF-8 SEM BOM com LF: e o formato nativo do RustDesk.
+        # Set-Content -Encoding UTF8 no PS 5.1 gravaria BOM e CRLF.
+        [System.IO.File]::WriteAllText($Cfg, (($novo -join "`n") + "`n"),
+            (New-Object System.Text.UTF8Encoding($false)))
+        Write-Log "Config corrigida com o servico parado. Backup em $Cfg.watchdog.bak"
+    } catch {
+        Write-Log "ERRO ao corrigir a config: $($_.Exception.Message)"
+    }
+}
+
 Write-Log 'Watchdog iniciado.'
 
 # Sem esta linha, ler o log depois de um problema nao permite distinguir
@@ -175,6 +233,11 @@ if (-not $svc) {
     $svc = Get-Service -Name rustdesk -ErrorAction SilentlyContinue
 }
 
+# --- 3. stop-service --------------------------------------------------
+Repair-StopService -Cfg $svcConfig
+if ($svc) { $svc.Refresh() }
+
+# --- 4. servico no ar -------------------------------------------------
 if ($svc -and $svc.Status -ne 'Running') {
     Write-Log "Servico parado ($($svc.Status)). Iniciando..."
     Start-Service -Name rustdesk -ErrorAction SilentlyContinue
@@ -197,7 +260,7 @@ if ($svc -and $svc.StartType -ne 'Automatic') {
     }
 }
 
-# --- 5. recovery actions do SCM ---------------------------------------
+# --- 6. recovery actions do SCM ---------------------------------------
 # Mesmos valores de scripts/Install-RustDesk.ps1 - ha teste que confere.
 $recoveryActions = 'restart/5000/restart/5000/restart/5000'
 if ($svc) {
@@ -206,33 +269,12 @@ if ($svc) {
         Write-Log 'AVISO: servico sem recovery actions (foi recriado?). Reaplicando reinicio automatico apos falha.'
         & sc.exe failure rustdesk reset= 0 actions= $recoveryActions | Out-Null
         & sc.exe failureflag rustdesk 1 | Out-Null
-        # Reconsultar em vez de anunciar, como no item 4.
+        # Reconsultar em vez de anunciar, como no item 5.
         if (Test-RecoveryConfigured ((& sc.exe qfailure rustdesk 2>&1) -join ' ')) {
             Write-Log 'Recovery actions reaplicadas.'
         } else {
             Write-Log 'ERRO: recovery actions continuam ausentes apos sc.exe failure.'
         }
-    }
-}
-
-foreach ($cfg in $cfgFiles) {
-    if (-not (Test-Path $cfg)) { continue }
-    # ReadAllLines com UTF-8 explicito, nao Get-Content: no PowerShell 5.1 (que e
-    # quem roda isto, como SYSTEM) Get-Content sem -Encoding le ANSI, e regravar
-    # em UTF-8 logo abaixo corromperia qualquer acento do arquivo.
-    $linhas = [System.IO.File]::ReadAllLines($cfg, [System.Text.Encoding]::UTF8)
-    $achou  = $false
-    $novo   = $linhas | ForEach-Object {
-        if ($_ -match "^\s*stop-service\s*=\s*'Y'\s*$") { $achou = $true; "stop-service = 'N'" } else { $_ }
-    }
-    if ($achou) {
-        Write-Log "AVISO: stop-service = 'Y' em $cfg (acesso remoto desabilitado). Corrigindo."
-        Copy-Item $cfg "$cfg.watchdog.bak" -Force
-        # UTF-8 SEM BOM com LF: e o formato nativo do RustDesk.
-        # Set-Content -Encoding UTF8 no PS 5.1 gravaria BOM e CRLF.
-        [System.IO.File]::WriteAllText($cfg, (($novo -join "`n") + "`n"),
-            (New-Object System.Text.UTF8Encoding($false)))
-        Write-Log "Config corrigida. Backup em $cfg.watchdog.bak"
     }
 }
 
@@ -266,14 +308,9 @@ if ($svcLogDir -and (Test-Path $svcLogDir)) {
                 $jaTentou   = (Test-Path $stamp) -and
                               ((Get-Content $stamp -ErrorAction SilentlyContinue | Select-Object -First 1) -eq $epocaAtual)
 
-                # Reiniciar derruba quem estiver conectado. O connection manager
-                # (--cm) so existe enquanto ha sessao remota.
-                $emSessao = [bool](Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue |
-                                   Where-Object { $_.CommandLine -match '--cm' })
-
                 if ($jaTentou) {
                     Write-Log 'Servico sem IPv6, mas ja foi reiniciado por isso nesta sessao (mesmo boot e mesmo resume). Nao insistindo.'
-                } elseif ($emSessao) {
+                } elseif (Test-EmSessao) {
                     Write-Log 'Servico sem IPv6, mas ha sessao remota ativa. Adiando para a proxima passada.'
                 } else {
                     Write-Log 'Servico subiu sem IPv6 (corrida no boot) e a maquina tem IPv6 global. Reiniciando.'
@@ -285,7 +322,7 @@ if ($svcLogDir -and (Test-Path $svcLogDir)) {
                                Sort-Object LastWriteTime -Descending | Select-Object -First 1
                     $ok = $novoLog -and (Select-String -LiteralPath $novoLog.FullName `
                             -Pattern 'Found public IPv6 address' -Quiet)
-                    # Reconsultar em vez de anunciar, como no item 4.
+                    # Reconsultar em vez de anunciar, como no item 5.
                     if ($ok) { Write-Log 'IPv6 recuperado apos o reinicio.' }
                     else     { Write-Log 'AVISO: servico continua sem IPv6 apos o reinicio.' }
                 }

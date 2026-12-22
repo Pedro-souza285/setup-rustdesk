@@ -9,7 +9,8 @@
 
 .EXAMPLE
     .\Setup.ps1
-    So verifica o estado atual. Nao precisa de Administrador.
+    So verifica o estado atual. Nao precisa de Administrador. Sai com codigo 1
+    se a verificacao apontar qualquer FALHA, tambem quando roda no fim do -All.
 
 .EXAMPLE
     .\Setup.ps1 -All
@@ -65,7 +66,7 @@ param(
     [switch]$Test,
     [string]$ConfigFile,
     [string]$HerdrConfigFile,
-    [string]$Version,   # sobrepoe config/version.psd1; 'latest' resolve a ultima estavel
+    [string]$Version,   # sobrepoe config/version.psd1; 'latest' resolve a ultima estavel. So a fixada tem hash conferido
     [int]$IntervalMinutes = 10,
     [switch]$SkipHerdrInstall,
     [switch]$ShowLogs,
@@ -78,6 +79,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib\RustDeskCommon.psm1') -Force
+
+# Antes de instalar qualquer coisa: descobrir isto no passo da senha deixaria o
+# setup pela metade.
+if ($Password -and $Password.Length -lt 8) { throw 'senha curta demais (minimo 8 caracteres).' }
 
 if ($All) {
     $Install = $Configure = $Watchdog = $Herdr = $Test = $true
@@ -109,6 +114,7 @@ $totalPassos = @($Install, $Configure, $Watchdog, $Power, $Herdr, $HerdrApp, $Pr
                  Where-Object { $_ }).Count
 $passoAtual  = 0
 $falhasDePasso = @()   # passos que falharam sem derrubar os seguintes
+$testeFalhou   = $false
 
 function Write-Passo($titulo) {
     $script:passoAtual++
@@ -152,7 +158,14 @@ if ($Power) {
 # falta.
 if ($Password) {
     Write-Passo 'Definindo a senha permanente'
-    & (Join-Path $PSScriptRoot 'scripts\Set-RustDeskPassword.ps1') -Password $Password
+    # Mesma tolerancia do Herdr, abaixo: os outros passos nao dependem da senha.
+    try {
+        & (Join-Path $PSScriptRoot 'scripts\Set-RustDeskPassword.ps1') -Password $Password
+    } catch {
+        $falhasDePasso += "Senha: $($_.Exception.Message.Trim())"
+        Write-Host "  [FALHA] $($_.Exception.Message.Trim())" -ForegroundColor Red
+        Write-Host '  Repita depois com: .\scripts\Set-RustDeskPassword.ps1' -ForegroundColor Yellow
+    }
 }
 
 if ($Herdr) {
@@ -202,6 +215,8 @@ if ($Test) {
     if ($HerdrConfigFile) { $p['HerdrConfigFile'] = $HerdrConfigFile }
     if ($ShowLogs)        { $p['ShowLogs']        = $true }
     & (Join-Path $PSScriptRoot 'scripts\Test-RustDeskSetup.ps1') @p
+    # O 'exit 1' de la encerra so aquele script; sem repassar, -File devolvia 0.
+    $testeFalhou = ($LASTEXITCODE -ne 0)
 }
 
 # Falha de passo tolerada nao pode sumir: repete no fim e reflete no codigo de saida.
@@ -211,3 +226,4 @@ if ($falhasDePasso.Count -gt 0) {
     $falhasDePasso | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
     exit 1
 }
+if ($testeFalhou) { exit 1 }

@@ -53,10 +53,26 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try { [Console]::OutputEncoding = $OutputEncoding } catch { }
 
 # --- localizar o diretorio da sessao ----------------------------------
-# O Claude Code deriva o slug do caminho absoluto: separadores e ':' viram '-'.
-$full = [System.IO.Path]::GetFullPath($ProjectPath)
-$slug = $full -replace '[\\/:]', '-'
-$dir  = Join-Path $env:USERPROFILE ".claude\projects\$slug"
+# O Claude Code deriva o slug do caminho absoluto: tudo que nao e letra ou
+# digito ASCII vira '-' - separadores e ':', mas tambem espaco, ponto e acento.
+$full     = [System.IO.Path]::GetFullPath($ProjectPath)
+$slug     = $full -replace '[^A-Za-z0-9]', '-'
+$projetos = Join-Path $env:USERPROFILE '.claude\projects'
+$dir      = Join-Path $projetos $slug
+
+# A regra do slug nao e documentada. Se ela nao bater, o cwd gravado dentro das
+# sessoes responde: procura nas primeiras linhas da sessao mais recente de cada pasta.
+if (-not (Test-Path -LiteralPath $dir) -and (Test-Path -LiteralPath $projetos)) {
+    $porCwd = Get-ChildItem -LiteralPath $projetos -Directory | Where-Object {
+        $s = Get-ChildItem -LiteralPath $_.FullName -Filter '*.jsonl' |
+             Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $l = if ($s) { Get-Content -LiteralPath $s.FullName -TotalCount 50 -Encoding UTF8 |
+                       Where-Object { $_ -match '"cwd"' } | Select-Object -First 1 }
+        $cwd = if ($l) { try { ($l | ConvertFrom-Json).cwd } catch { $null } }
+        $cwd -and $cwd.TrimEnd('\', '/') -eq $full.TrimEnd('\', '/')
+    } | Select-Object -First 1
+    if ($porCwd) { $dir = $porCwd.FullName }
+}
 
 if (-not (Test-Path -LiteralPath $dir)) {
     throw "nenhuma transcricao encontrada para '$full' (procurei em $dir)"

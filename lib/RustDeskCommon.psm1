@@ -76,6 +76,97 @@ function Start-WindowsPowerShellFile {
     }
 }
 
+function ConvertTo-NativeArgument {
+    <#
+    .SYNOPSIS
+        Escapa um valor para virar UM argumento na linha de comando do Windows.
+    .DESCRIPTION
+        Start-Process junta o array de -ArgumentList com um espaco e nao poe
+        aspas: um valor com espaco vira varios argumentos, e uma aspa dupla some
+        no parser do processo filho. A regra e a do CommandLineToArgvW: aspas em
+        volta, \" para a aspa, e barra invertida dobrada so quando antecede uma
+        aspa (inclusive a de fechamento).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Value)
+
+    $s = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
+    # \z e nao $: o $ tambem casa antes de uma quebra de linha final
+    $s = [regex]::Replace($s, '(\\+)\z', '$1$1')
+    return '"' + $s + '"'
+}
+
+function Hide-RustDeskIdentity {
+    <#
+    .SYNOPSIS
+        Tira segredo, ID e IP de um texto que vai para a tela.
+    .DESCRIPTION
+        A saida da verificacao e colada em issue. Redige:
+          - tudo depois de --password e --set-unlock-pin (a senha pode ter
+            espaco, entao cortar so ate o proximo espaco deixaria o resto);
+          - o alvo de --connect e parentes, e de rustdesk://;
+          - numeros com cara de ID do RustDesk (6+ digitos, com ou sem espacos)
+            e enderecos IP;
+          - os IDs de -KnownIds, que cobrem o ID personalizado, sem formato
+            reconhecivel.
+    .NOTES
+        O ponto na guarda dos digitos preserva os microssegundos do carimbo de
+        hora do log ('18:34:20.123456').
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Text,
+        [string[]]$KnownIds = @()
+    )
+
+    if (-not $Text) { return '' }
+    $t = $Text -replace '(--password|--set-unlock-pin)[\s=].*$', '$1 <REDIGIDO>'
+    $t = $t -replace '(--(?:connect|play|file-transfer|view-camera|port-forward|terminal-admin|terminal|rdp))[\s=]+(?!--)\S+', '$1 <id>'
+    $t = $t -replace '(rustdesk://)\S+', '$1<id>'
+    foreach ($id in $KnownIds) {
+        if ($id) { $t = $t -replace "(?<![A-Za-z0-9])$([regex]::Escape($id))(?![A-Za-z0-9])", '<id>' }
+    }
+    $t = $t -replace '(?<![\w:.])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![\w:])', '<ip>'
+    $t = $t -replace '(?<![\w:.])(?:[0-9A-Fa-f]{1,4}:){1,7}(?::[0-9A-Fa-f]{1,4}){1,7}(?![\w:])', '<ip>'
+    $t = $t -replace '(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)', '<ip>'
+    $t = $t -replace '(?<![\d.])\d{6,}(?!\d)', '<id>'
+    $t = $t -replace '(?<![\d.])\d{1,3}(?: \d{3}){2,3}(?!\d)', '<id>'
+    return $t
+}
+
+function Test-RustDeskOptionValue {
+    <#
+    .SYNOPSIS
+        Diz se o valor lido do .toml tem o mesmo efeito do esperado.
+    .DESCRIPTION
+        Chave ausente nao e sinonimo de errada: ao gravar o valor padrao, o
+        RustDesk remove a chave. Vale a regra de option2bool (hbb_common,
+        config.rs): enable-* ausente e ligado; allow-*, stop-service,
+        direct-server e disable-udp ausentes sao desligados; o resto e texto, e
+        ausente e vazio.
+    .NOTES
+        enable-udp-punch e enable-ipv6-punch ficam de fora: com servidor proprio
+        o padrao deles e 'N' (common.rs, get_local_option), entao ausente nao
+        prova que estao ligados.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [AllowNull()][AllowEmptyString()][string]$Expected,
+        # sem tipo de proposito: [string] transformaria $null em '' - aqui os
+        # dois significam ausente, mas quem chama distingue na mensagem
+        [AllowNull()]$Actual
+    )
+
+    if ($null -ne $Actual -and [string]$Actual -ne '') { return ([string]$Actual -eq $Expected) }
+    if ($Key -in 'enable-udp-punch', 'enable-ipv6-punch') { return ($Expected -eq '') }
+
+    $efetivo = if ($Key -like 'enable-*') { 'Y' }
+               elseif ($Key -like 'allow-*' -or $Key -in 'stop-service', 'direct-server', 'disable-udp') { 'N' }
+               else { '' }
+    return ($Expected -eq $efetivo -or $Expected -eq '')
+}
+
 function Test-Elevated {
     <#
     .SYNOPSIS
@@ -155,6 +246,34 @@ function Get-RustDeskPin {
     }
 }
 
+function Resolve-RustDeskPin {
+    <#
+    .SYNOPSIS
+        Aplica -Version e -Sha256 por cima do pin, sem misturar os dois.
+    .DESCRIPTION
+        O Sha256 do pin e o da versao DELE. Trocar so a versao comparava o .msi
+        pedido com o hash de outro e sempre abortava, sugerindo arquivo
+        adulterado. Com versao diferente o hash vale se vier em -Sha256; sem
+        ele fica vazio, e quem chama avisa e depende so da assinatura.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Pin,
+        [string]$Version,
+        [string]$Sha256
+    )
+
+    $r = $Pin.Clone()
+    if ($Version -and $Version -ne $Pin.Version) {
+        $r.Version = $Version
+        $r.Sha256  = ''
+    }
+    # hash que sobrou no arquivo ao trocar Version por 'latest'
+    if ($r.Version -eq 'latest') { $r.Sha256 = '' }
+    if ($Sha256) { $r.Sha256 = $Sha256.Trim() }
+    return $r
+}
+
 function Get-RustDeskVersion {
     <#
     .SYNOPSIS
@@ -193,6 +312,21 @@ function Resolve-RustDeskLatestVersion {
     return [string]$r.tag_name
 }
 
+function Get-ExeFromImagePath {
+    <#
+    .SYNOPSIS
+        Extrai o executavel do ImagePath de um servico ('"C:\...\x.exe" --service').
+    #>
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$ImagePath)
+
+    if (-not $ImagePath) { return $null }
+    $s = [Environment]::ExpandEnvironmentVariables($ImagePath.Trim())
+    if ($s -match '^"([^"]+)"')        { return $Matches[1] }
+    if ($s -match '^(.+?\.exe)(\s|$)') { return $Matches[1] }
+    return $null
+}
+
 function Get-RustDeskPaths {
     <#
     .SYNOPSIS
@@ -201,6 +335,12 @@ function Get-RustDeskPaths {
         UserConfig  - config da sessao interativa; vale para a maquina desbloqueada.
         ServiceConfig - config lida pelo servico (LocalService); e ela que vale
                         quando a tela esta bloqueada ou nao ha sessao logada.
+        SystemDir   - scripts executados como SYSTEM e os logs deles. Fica em
+                        Program Files, onde so Administrador grava. Em
+                        ProgramData qualquer usuario cria pastas e arquivos: quem
+                        criasse C:\ProgramData\RustDesk antes do setup seria dono
+                        do script que a tarefa roda como SYSTEM.
+        Legacy*     - o lugar antigo desses scripts, que os instaladores limpam.
     #>
     [CmdletBinding()] param()
 
@@ -211,11 +351,17 @@ function Get-RustDeskPaths {
     )) {
         if ($c -and (Test-Path -LiteralPath $c)) { $exe = $c; break }
     }
+    # Instalacao fora do padrao: vale o que o servico registrado aponta, porque so
+    # Administrador registra servico. NAO procurar no PATH: o do usuario e gravavel
+    # sem elevacao, e este caminho e executado elevado aqui e como SYSTEM no watchdog.
     if (-not $exe) {
-        $cmd = Get-Command rustdesk.exe -ErrorAction SilentlyContinue
-        if ($cmd) { $exe = $cmd.Source }
+        $svcKey = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\rustdesk' `
+                                   -Name ImagePath -ErrorAction SilentlyContinue
+        $c = if ($svcKey) { Get-ExeFromImagePath -ImagePath $svcKey.ImagePath } else { $null }
+        if ($c -and (Split-Path $c -Leaf) -eq 'rustdesk.exe' -and (Test-Path -LiteralPath $c)) { $exe = $c }
     }
 
+    $systemDir   = Join-Path $env:ProgramFiles 'setup-rustdesk'
     $serviceRoot = Join-Path $env:SystemRoot 'ServiceProfiles\LocalService\AppData\Roaming\RustDesk'
 
     return [PSCustomObject]@{
@@ -231,12 +377,16 @@ function Get-RustDeskPaths {
         ServicePassword   = Join-Path $serviceRoot 'config\RustDesk.toml'
         ServiceLocalConfig = Join-Path $serviceRoot 'config\RustDesk_local.toml'
         ServiceLogDir     = Join-Path $serviceRoot 'log'
-        WatchdogDir       = Join-Path $env:ProgramData 'RustDesk'
-        WatchdogScript    = Join-Path $env:ProgramData 'RustDesk\rustdesk-watchdog.ps1'
-        WatchdogLog       = Join-Path $env:ProgramData 'RustDesk\watchdog.log'
-        AwakeScript       = Join-Path $env:ProgramData 'RustDesk\rustdesk-awake.ps1'
-        AwakeLog          = Join-Path $env:ProgramData 'RustDesk\awake.log'
-        DiagnosticsDir    = Join-Path $env:ProgramData 'RustDesk'
+        SystemDir         = $systemDir
+        WatchdogScript    = Join-Path $systemDir 'rustdesk-watchdog.ps1'
+        WatchdogLog       = Join-Path $systemDir 'watchdog.log'
+        AwakeScript       = Join-Path $systemDir 'rustdesk-awake.ps1'
+        AwakeLog          = Join-Path $systemDir 'awake.log'
+        LegacyWatchdogScript = Join-Path $env:ProgramData 'RustDesk\rustdesk-watchdog.ps1'
+        LegacyAwakeScript    = Join-Path $env:ProgramData 'RustDesk\rustdesk-awake.ps1'
+        # Pasta do repositorio, ignorada pelo git. Este script roda sem elevacao:
+        # criar pasta em ProgramData aqui deixaria o usuario como dono dela.
+        DiagnosticsDir    = Join-Path (Split-Path -Parent $PSScriptRoot) 'diagnostics'
         ServiceName       = 'rustdesk'
         TaskName          = 'RustDeskWatchdog'
         AwakeTask         = 'RustDeskAwake'
@@ -631,6 +781,30 @@ function Get-LastResumeTime {
     return $ultimo
 }
 
+function Select-ResumeEvent {
+    <#
+    .SYNOPSIS
+        Dos eventos de energia, devolve um por retorno de suspensao.
+    .DESCRIPTION
+        Conta as mesmas tres fontes de Get-LastResumeTime (107, 1 e 507). Um
+        retorno so gera varios eventos em sequencia; os que caem ate
+        -GapSeconds do primeiro sao o mesmo retorno.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()][object[]]$Events = @(),
+        [int]$GapSeconds = 120
+    )
+
+    $inicio = $null
+    foreach ($e in @($Events | Where-Object { $_.Id -in 1, 107, 507 } | Sort-Object TimeCreated)) {
+        if ($null -eq $inicio -or ($e.TimeCreated - $inicio).TotalSeconds -gt $GapSeconds) {
+            $inicio = $e.TimeCreated
+            $e
+        }
+    }
+}
+
 function Get-PowerEpochStamp {
     <#
     .SYNOPSIS
@@ -826,6 +1000,9 @@ function Stop-RustDeskClean {
         NAO usa Stop-Process no processo de sessao 0. Mata-lo conta como falha
         para o SCM e as recovery actions religam o servico em segundos, no meio
         da edicao da config. A parada tem que passar pelo SCM.
+
+        Lanca erro se o servico nao parar: editar a config com ele no ar e a
+        corrida que esta parada existe para evitar.
     #>
     [CmdletBinding()]
     param([int]$TimeoutSeconds = 30)
@@ -842,7 +1019,7 @@ function Stop-RustDeskClean {
             $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds($TimeoutSeconds))
             $log += 'servico parado de forma limpa (recovery do SCM nao disparou)'
         } catch {
-            $log += "AVISO: servico nao parou em ${TimeoutSeconds}s (status: $((Get-Service rustdesk).Status))"
+            throw "o servico rustdesk nao parou em ${TimeoutSeconds}s (status: $((Get-Service -Name rustdesk).Status)). Nada foi editado."
         }
     } else {
         $log += 'servico ja estava parado'
@@ -867,20 +1044,28 @@ function Stop-RustDeskClean {
 function Start-RustDeskClean {
     <#
     .SYNOPSIS
-        Sobe o servico e aguarda o estado Running.
+        Sobe o servico e aguarda o estado Running. Lanca erro se ele nao subir.
     #>
     [CmdletBinding()]
     param([int]$TimeoutSeconds = 30)
 
     Assert-Elevated
     $log = @()
+    $svc = Get-Service -Name rustdesk -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        throw "o servico rustdesk nao existe (parar pela interface do RustDesk o remove). Recrie-o com '.\Setup.ps1 -Install'."
+    }
+    # Em StopPending o SCM recusa o Start: esperar a parada atrasada terminar.
+    if ([string]$svc.Status -eq 'StopPending') {
+        try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds($TimeoutSeconds)) } catch { }
+    }
     Start-Service -Name rustdesk
     try {
         (Get-Service rustdesk).WaitForStatus('Running', [TimeSpan]::FromSeconds($TimeoutSeconds))
         Start-Sleep -Seconds 5   # o servico ainda esta lendo config e subindo filhos
         $log += "servico: $((Get-Service rustdesk).Status) / $((Get-Service rustdesk).StartType)"
     } catch {
-        $log += "FALHA: servico nao subiu em ${TimeoutSeconds}s"
+        throw "o servico rustdesk nao subiu em ${TimeoutSeconds}s. A maquina esta SEM acesso remoto: inicie-o com 'Start-Service rustdesk'."
     }
     return $log
 }
@@ -930,6 +1115,8 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
 }
 
 Export-ModuleMember -Function Test-Elevated, Assert-Elevated, Get-RustDeskPaths, Get-HerdrPaths,
+                              ConvertTo-NativeArgument, Hide-RustDeskIdentity, Test-RustDeskOptionValue,
+                              Resolve-RustDeskPin, Get-ExeFromImagePath, Select-ResumeEvent,
                               Get-WindowsPowerShellModulePath, Start-WindowsPowerShellFile,
                               Get-HerdrStableCandidates, Get-HerdrServerVersion,
                               Get-HerdrAppPaths, Test-HerdrAppSignature, Disable-HerdrAppTelemetry,

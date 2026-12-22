@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Instala o daemon RustDeskAwake em ProgramData e cria a tarefa agendada.
+    Instala o daemon RustDeskAwake em Program Files e cria a tarefa agendada.
 
 .DESCRIPTION
     O daemon impede que a maquina suspenda por ociosidade enquanto ha sessao
@@ -10,6 +10,11 @@
     sessao usando so o Terminal nao gera nenhum dos dois, e a maquina dormiria
     no meio do trabalho. A alternativa de simplesmente desligar a suspensao
     custaria bateria em todas as horas em que ninguem esta conectado.
+
+    O RustDesk ja segura a maquina por conta propria em toda sessao autenticada
+    (keep-awake-during-incoming-sessions, ligado por padrao na 1.5.5). O daemon e
+    a segunda rede, e o limiar de bateria vale so para o bloqueio DELE: abaixo do
+    limiar o do RustDesk continua valendo.
 
     So instala em maquina portatil. Em desktop nao ha o que resolver.
 
@@ -74,9 +79,15 @@ function Stop-AwakeDaemon {
 }
 
 if ($Uninstall) {
+    # Guarda explicita: Unregister-ScheduledTask vem de outro modulo, e
+    # $WhatIfPreference nao atravessa essa fronteira.
+    if (-not $PSCmdlet.ShouldProcess($paths.AwakeTask, 'remover o daemon (tarefa e script)')) {
+        Write-Host "  [SIMULACAO] removeria a tarefa $($paths.AwakeTask) e o script do daemon"
+        return
+    }
     [void](Stop-AwakeDaemon -TaskName $paths.AwakeTask)
     Unregister-ScheduledTask -TaskName $paths.AwakeTask -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $paths.AwakeScript -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $paths.AwakeScript, $paths.LegacyAwakeScript -Force -ErrorAction SilentlyContinue
     Write-Host "  daemon removido (tarefa $($paths.AwakeTask) e script)"
     Write-Host '  o bloqueio de suspensao e solto quando o processo termina - nada fica preso'
     return
@@ -99,9 +110,15 @@ $opts = Import-RustDeskConfigFile -Path $ConfigFile
 $log += "opcoes carregadas de: $(Resolve-Path $ConfigFile)"
 
 if ($opts.Contains('KeepAwakeWhileConnected') -and $opts['KeepAwakeWhileConnected'] -ne $true) {
-    [void](Stop-AwakeDaemon -TaskName $paths.AwakeTask)
-    Unregister-ScheduledTask -TaskName $paths.AwakeTask -Confirm:$false -ErrorAction SilentlyContinue
-    $log += 'KeepAwakeWhileConnected = $false: daemon nao instalado (e removido se existia).'
+    # mesma guarda do -Uninstall
+    if ($PSCmdlet.ShouldProcess($paths.AwakeTask, 'remover o daemon (KeepAwakeWhileConnected = $false)')) {
+        [void](Stop-AwakeDaemon -TaskName $paths.AwakeTask)
+        Unregister-ScheduledTask -TaskName $paths.AwakeTask -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $paths.LegacyAwakeScript -Force -ErrorAction SilentlyContinue
+        $log += 'KeepAwakeWhileConnected = $false: daemon nao instalado (e removido se existia).'
+    } else {
+        $log += '[SIMULACAO] KeepAwakeWhileConnected = $false: removeria o daemon, se existir.'
+    }
     $log | ForEach-Object { Write-Host "  $_" }
     return
 }
@@ -196,6 +213,11 @@ Register-ScheduledTask -TaskName $paths.AwakeTask -Action $action -Trigger $trig
 $reg = Get-ScheduledTask -TaskName $paths.AwakeTask -ErrorAction SilentlyContinue
 if (-not $reg) {
     throw "a tarefa '$($paths.AwakeTask)' nao existe apos o registro. Sem ela a maquina suspende no meio da sessao."
+}
+# So depois do registro: ate ali a tarefa antiga ainda apontava para este arquivo.
+if (Test-Path -LiteralPath $paths.LegacyAwakeScript) {
+    Remove-Item -LiteralPath $paths.LegacyAwakeScript -Force -ErrorAction SilentlyContinue
+    $log += "copia antiga em ProgramData: $(if (Test-Path -LiteralPath $paths.LegacyAwakeScript) { 'AVISO: nao foi possivel apagar' } else { 'apagada' })"
 }
 $log += "tarefa '$($paths.AwakeTask)' registrada: no boot e ao acordar, como SYSTEM"
 $log += "  intervalo de checagem: ${poll}s, limiar de bateria: ${minB}%"

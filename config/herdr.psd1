@@ -74,17 +74,10 @@
     }
 
     'ui.sound' = @{
-        # Desligado porque nao funciona: o player de som do Herdr no Windows
-        # esta quebrado (ver README, "Som do Herdr nao toca no Windows"). Ele
-        # spawna um powershell.exe que usa System.Windows.Media.MediaPlayer, e
-        # esse tipo do WPF depende de um dispatcher bombeando mensagens para
-        # sinalizar MediaOpened/MediaEnded. Num console nao ha esse pump: a
-        # espera consome os 15s do deadline, o Play() acontece com o prazo ja
-        # vencido e o Close() vem logo atras - nao sai som. O log registra
-        # 'sound playback failed ... exit code: 1'.
-        #
-        # Deixar ligado so gera WARN no log e promete um aviso que nao existe.
-        # 'ui.sound.path' nao ajuda: troca o arquivo, nao o player.
+        # O player de mp3 do Herdr no Windows estava quebrado e foi corrigido na
+        # 0.8.0 (#1330). A correcao ainda nao foi testada nesta stack, entao o
+        # padrao segue desligado - ver README, "Som do Herdr no Windows". Para
+        # testar com 0.8.0 ou mais nova: $true no herdr-custom.psd1.
         enabled = $false
     }
 

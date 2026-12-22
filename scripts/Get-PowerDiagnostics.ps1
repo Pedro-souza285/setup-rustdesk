@@ -327,7 +327,7 @@ if ($eventos.Count -eq 0) {
             42  { 'ENTROU EM SUSPENSAO (42)' }
             107 { 'RETORNOU DA SUSPENSAO (107)' }
             131 { 'AVISO DE ENERGIA (131)' }
-            507 { 'MODERN STANDBY (507)' }
+            507 { 'RETORNOU DA ESPERA MODERNA (507)' }
             1   { 'RETORNO - motivo do wake (Power-Troubleshooter 1)' }
             default { "evento $($e.Id)" }
         }
@@ -341,7 +341,8 @@ if ($eventos.Count -eq 0) {
 
 # --- correlacao: o ponto do script -------------------------------------
 Add-Secao 'correlacao - o que o RustDesk fez em volta de cada retorno'
-$resumes = @($eventos | Where-Object { $_.Id -eq 107 -or $_.Id -eq 1 })
+# O 507 entra na conta: num notebook com Modern Standby e ele que marca o acordar.
+$resumes = @(Select-ResumeEvent -Events $eventos)
 if ($resumes.Count -eq 0) {
     Add-Linha 'Sem retornos na janela - nada a correlacionar.'
 } else {
@@ -383,7 +384,7 @@ if ($resumes.Count -eq 0) {
 
         $svc = $linhasSvc | Where-Object { $_ -match '(IPv6|Failed to|relay|rendezvous|punch)' } |
                Select-Object -Last 8
-        if ($svc) { $svc | ForEach-Object { Add-Linha "  [servico] $_" } }
+        if ($svc) { $svc | ForEach-Object { Add-Linha "  [servico] $(Hide-RustDeskIdentity -Text $_)" } }
         else      { Add-Linha '  [servico] nada relevante no log mais recente.' }
     }
 }

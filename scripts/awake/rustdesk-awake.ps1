@@ -1,7 +1,7 @@
 <#
     Daemon RustDeskAwake - template.
 
-    NAO edite a copia em ProgramData: ela e gerada por
+    NAO edite a copia em Program Files\setup-rustdesk: ela e gerada por
     scripts/Install-AwakeGuard.ps1 a partir deste arquivo, substituindo os
     marcadores __LOGFILE__, __POLL__ e __MINBAT__. Editar la se perde na
     proxima instalacao.
@@ -14,7 +14,10 @@
     O que ele NAO faz: nao impede o painel de apagar (ES_DISPLAY_REQUIRED fica
     de fora de proposito - em notebook o painel e o maior consumidor isolado), e
     nao segura a maquina acordada com a bateria abaixo do limiar. Desligar por
-    carga zero e pior do que suspender.
+    carga zero e pior do que suspender. Mas o limiar vale so para ESTE bloqueio:
+    o RustDesk segura a maquina por conta propria em toda sessao autenticada
+    (keep-awake-during-incoming-sessions, ligado por padrao na 1.5.5), e soltar
+    aqui nao solta o dele.
 #>
 
 Set-StrictMode -Version Latest

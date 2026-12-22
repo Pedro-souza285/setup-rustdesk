@@ -69,5 +69,10 @@
     # Rede de seguranca: abaixo desta carga o bloqueio e solto mesmo com sessao
     # remota ativa. Sem isto, um agente esquecido rodando na bateria levaria a
     # maquina a desligar por carga zero, que e pior que suspender.
+    #
+    # Vale so para o bloqueio do daemon. O RustDesk 1.5.5 segura a maquina por
+    # conta propria em toda sessao (keep-awake-during-incoming-sessions, ligada
+    # por padrao): para o limiar valer de fato, ponha essa chave em 'N' no
+    # custom.psd1.
     KeepAwakeMinBatteryPercent = 15
 }

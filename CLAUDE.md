@@ -53,7 +53,8 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
 - **Não rode passos que alteram o sistema sem o usuário pedir.** `.\Setup.ps1` sem
   parâmetros só verifica e é sempre seguro. `-Install`, `-Configure`, `-Watchdog` e `-Power`
   exigem Administrador e mexem em serviço, configs e plano de energia.
-  `Get-PowerDiagnostics.ps1` é somente leitura e pode rodar à vontade.
+  `Get-PowerDiagnostics.ps1` é somente leitura e pode rodar à vontade; grava em `diagnostics/`,
+  que o git ignora, e nunca em `ProgramData`.
 - **`-WhatIf` funciona** em `Set-RustDeskConfig.ps1`, `Set-HerdrConfig.ps1`,
   `Install-Herdr.ps1`, `Set-PowerConfig.ps1`, `Install-AwakeGuard.ps1` e
   `Enable-PrivacyMode.ps1`. Use para mostrar o
@@ -61,8 +62,9 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
 - **Energia só existe em notebook.** `Test-IsLaptop` decide; em desktop o passo é pulado e a
   seção de energia nem aparece na verificação. Não force o passo numa máquina sem bateria
   "para testar" — ele sairia limpo sem fazer nada, e é esse o comportamento certo.
-- **Nunca versione `RustDesk.toml` / `RustDesk2.toml`** — carregam hash de senha, salt e
-  chaves do dispositivo. Já estão no `.gitignore`; não os force com `git add -f`.
+- **Nunca versione `.toml` nenhum do RustDesk, nem a pasta `peers/`** — carregam hash de senha,
+  salt e chaves do dispositivo, e o nome de cada arquivo em `peers/` é um ID. O `.gitignore`
+  cobre `*.toml` inteiro; não os force com `git add -f`.
 - **Nunca imprima linha de comando de processo sem redigir** `--password` /
   `--set-unlock-pin`. `Test-RustDeskSetup.ps1` já faz isso; mantenha se mexer ali.
 - Antes de commitar, confira que nenhum `.toml`, `.bak` ou `.log` entrou: eles são
@@ -76,9 +78,15 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
   `RustDesk_local.toml`, `allow-auto-update` só no `RustDesk2.toml`. O `RustDesk.toml` é
   id, senha e chaves: não tem `[options]`. Confira no código do
   RustDesk antes de mover uma chave de um para o outro.
+- **Confira também se o cliente oficial lê a chave.** `allow-logon-screen-password` saiu do
+  `default.psd1` porque só vale em cliente personalizado (`get_builtin_option`); não a ponha de
+  volta. Quem libera a tela bloqueada é `approve-mode = 'password'` com a senha permanente. E as
+  `enable-*-punch` do `local.psd1` só agem na máquina que **conecta**, não no host.
 - **A versão do RustDesk é fixada** em `config/version.psd1`, com SHA-256 e assinatura
   conferidos antes de executar o instalador. Ao subir a versão, troque `Version` **e**
-  `Sha256` — hash desatualizado faz o instalador abortar, que é o comportamento certo. O CI
+  `Sha256` — hash desatualizado faz o instalador abortar, que é o comportamento certo.
+  `-Install` **não atualiza** um RustDesk já instalado, só avisa da divergência: é preciso
+  desinstalar antes, o que derruba a sessão remota. O CI
   avisa (`::warning`, sem falhar) quando o pin fica atrás da última estável; falha de rede
   ou rate limit na API do GitHub também só avisam. Não transforme esse passo em `exit 1`.
 - Testes: `.\tests\RustDeskToml.Tests.ps1` (usa arquivos temporários, não toca em
@@ -94,8 +102,20 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
 
 ## Armadilhas que já custaram tempo
 
-Estão todas documentadas em detalhe no README (seção *Armadilhas conhecidas*). As que mais
+Estão quase todas documentadas em detalhe no README (seção *Armadilhas conhecidas*). As que mais
 afetam quem edita este repo:
+
+- **Script que o SYSTEM executa mora em `%ProgramFiles%\setup-rustdesk`**, com os logs. Não volte
+  para `ProgramData\RustDesk`: usuário comum pode criar a pasta antes e trocar o script. A ACL é
+  a herdada de `Program Files`; não há código de ACL.
+- **O watchdog (SYSTEM) só edita a config do serviço.** Nunca o faça ler nem gravar no `%APPDATA%`
+  do usuário. `stop-service = 'Y'` lá é só apontado pela verificação.
+- **`stop-service = 'Y'` se corrige com o serviço parado**, pelo SCM, respeitando a guarda de
+  sessão ativa, e a config é conferida antes de subir o serviço. O RustDesk lê a opção da memória.
+- **O `rustdesk.exe` vem de `Program Files` ou do `ImagePath` do serviço, nunca do PATH.** Ele é
+  executado elevado e como SYSTEM.
+- **No `-All` elevado o servidor do Herdr sobe pela tarefa `HerdrServer`**, não por
+  `Start-Process`: desde a 0.9.4 um servidor elevado recusa clientes comuns.
 
 - **Gravar `.toml` com `Set-Content -Encoding UTF8` adiciona BOM.** O formato nativo é
   UTF-8 **sem** BOM com LF. Use sempre `lib/RustDeskToml.psm1`, nunca `Set-Content` direto.
@@ -154,6 +174,10 @@ afetam quem edita este repo:
   reprova quem voltar a casar por rótulo.
 - **`SetThreadExecutionState` é por thread.** O daemon tem que manter o laço na thread
   principal; um `Start-Job` perderia o bloqueio em silêncio.
+- **O RustDesk também segura a máquina acordada** em toda sessão autenticada, inclusive só de
+  Terminal (`keep-awake-during-incoming-sessions`, ligada por padrão). O limiar de 15% da
+  `RustDeskAwake` solta só o bloqueio do daemon, não o dele. Não prometa que a máquina suspende
+  abaixo do limiar.
 - **`[uint32]0x80000000` estoura.** O literal hex vira `Int32` negativo e o cast falha em
   tempo de execução — o daemon morria na partida e nenhum teste estático via. Use
   `[Convert]::ToUInt32('80000000', 16)`. Há teste de regressão; não o remova.
@@ -188,10 +212,12 @@ afetam quem edita este repo:
 
 ## O que está em aberto
 
-`BACKLOG.md` lista o que ficou por validar, ordenado por risco. Leia antes de propor
-trabalho novo — em especial os itens 1 e 2, que são o mesmo cenário: **numa máquina Windows
-zerada, rode `.\Setup.ps1 -All` e guarde a saída**, porque três caminhos do repo (instalação
-do Herdr, escrita da senha, e o download do `.msi` fixado) nunca foram executados.
+`BACKLOG.md` lista o que ficou por validar. Leia antes de propor trabalho novo — em especial o
+item **13**: as mudanças de 2026-12-22 (pasta dos scripts de SYSTEM, watchdog, busca do
+executável, início do Herdr, gravação da senha, instalação do `.msi`, `-Configure`) **nunca rodaram
+no Windows**. Do item 1 resta só a **instalação do Herdr** numa máquina zerada: o `msiexec` do pin e
+a escrita da senha foram validados no Sandbox em 2026-12-11, que também fechou o item 2, mas os dois
+mudaram depois disso.
 
 O item **0** é o suporte a notebook (energia, tampa, daemon, triggers). Em 2026-11-12 ele foi
 conferido num notebook S3 real — o `powercfg` gravando, o bloqueio do daemon em
@@ -209,8 +235,9 @@ documentação, não código.
   `xterm.dart` com ring buffer no cliente. Para ler o histórico de um agente use
   `scripts\Show-AgentTranscript.ps1`. Não sugira mexer em config do RustDesk ou do Herdr
   para "consertar" isso.
-- **O som do Herdr no Windows está quebrado** (bug do player, não preferência).
-  `[ui.sound] enabled = $false` é intencional — não "conserte" ligando de volta.
+- **O som do Herdr no Windows foi corrigido na 0.8.0**, mas a correção não foi testada aqui.
+  `[ui.sound] enabled = $false` segue até alguém ouvir o som numa máquina Windows — não mude o
+  padrão antes disso.
 - Nenhuma verificação cobre conectar de outra máquina com a tela bloqueada. Peça o teste
   manual (`Win+L` + conectar de outro dispositivo).
 - **O passo de energia só foi conferido sem suspender.** A máquina de referência é desktop, e

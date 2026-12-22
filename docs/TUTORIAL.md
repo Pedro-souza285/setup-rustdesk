@@ -37,7 +37,7 @@ que existe um script em vez de "instale e pronto".
 - [ ] Ser **administrador** dessa máquina (é a sua conta pessoal? então você é)
 - [ ] Internet funcionando — o setup baixa dois instaladores
 - [ ] Um segundo aparelho para testar depois: celular, tablet ou outro PC
-- [ ] Uma senha em mente, só para o acesso remoto. Escolha uma **forte e diferente das
+- [ ] Uma senha em mente, **com pelo menos 8 caracteres**, só para o acesso remoto. Escolha uma **forte e diferente das
       suas outras** — qualquer pessoa na internet que descubra o seu ID vai poder tentar
       essa senha.
 
@@ -199,14 +199,16 @@ nunca altera nada.
 | `Este modo exige privilegios de Administrador.` | A janela do PowerShell não é a de Administrador. Refaça o passo 2 — o título tem que começar com `Administrador:`. |
 | `Cannot find path` no `cd` | O nome da pasta extraída é outro. Confira no Explorador de Arquivos. |
 | A senha não aparece enquanto digito | Correto, é assim mesmo. Digite e aperte Enter. |
+| `senha curta demais (minimo 8 caracteres)` | Nada foi instalado ainda. Rode de novo o segundo comando do passo 5, com uma senha de 8 caracteres ou mais. |
 | Terminou com `[FALHA] senha ... gravada` | Você rodou sem o `-Password`. Rode `powershell.exe -ExecutionPolicy Bypass -File .\scripts\Set-RustDeskPassword.ps1` como Administrador. |
 | Falha no download do instalador | Antivírus ou rede bloqueando `github.com`. Tente de outra rede. |
 | Outra `[FALHA]` qualquer | Confira a seção *Armadilhas conhecidas* do [`README.md`](../README.md); se não resolver, copie a saída inteira e abra uma *issue* no repositório. |
 
-> **Aviso honesto:** o caminho "máquina Windows recém-formatada" ainda tem trechos que
-> nunca foram executados de ponta a ponta (veja os itens 1 e 2 do
-> [`BACKLOG.md`](../BACKLOG.md)). Se você é a primeira pessoa a rodar isto numa máquina
-> zerada e algo falhar, a saída do comando é informação valiosa — mande.
+> **Aviso honesto:** numa máquina Windows recém-formatada, a instalação do RustDesk e a
+> gravação da senha já foram testadas; a **instalação do Herdr** ainda não, e as mudanças de
+> 2026-12-22 nunca rodaram no Windows (itens 1 e 13 do [`BACKLOG.md`](../BACKLOG.md)). Se algo
+> falhar, a saída do comando é informação valiosa — mande, conferindo antes que ela não traz o
+> seu ID nem a senha.
 
 ---
 

@@ -41,8 +41,12 @@ apontando que a senha falta — veja abaixo.
 Se o Windows bloquear a execução dos scripts:
 
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\Setup.ps1 -All
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force   # vale só para esta janela
 ```
+
+Depois rode os comandos acima normalmente. Não use `powershell.exe -File .\Setup.ps1` com
+`-Password`: com `-File` os argumentos chegam como texto, e `-Password` só aceita
+`SecureString`, então o setup para antes do primeiro passo.
 
 ### A senha permanente
 
@@ -57,6 +61,9 @@ Três rotas, com trade-off diferente:
 | **No setup** (fluxo padrão) | `.\Setup.ps1 -All -Password (Read-Host -AsSecureString 'senha')` | breve, na linha de comando do processo |
 | **UI** (exposição zero) | RustDesk → **Senha** | nenhuma |
 | **Avulsa** (trocar depois) | `.\scripts\Set-RustDeskPassword.ps1` | breve, na linha de comando do processo |
+
+Os scripts recusam senha com menos de 8 caracteres, e o `Setup.ps1` faz isso antes do primeiro
+passo.
 
 O script pergunta a senha **sem eco**, nunca a escreve em disco, log ou histórico do
 PowerShell, e aplica via `rustdesk --password` — que grava por IPC, o mesmo caminho da UI,
@@ -129,7 +136,7 @@ Este repositório escreve nos dois arquivos e valida os dois.
 | `.\Setup.ps1 -Privacy` | Liga o privacy mode por padrão nas conexões que partem desta máquina | não |
 | `.\Setup.ps1 -HerdrApp` | **Opcional, fora do `-All`**: instala o Herdr app (janela) e o `hc`, confere as assinaturas e desliga a telemetria | não |
 | `.\scripts\Set-RustDeskPassword.ps1` | Define a senha permanente (sem eco) | **sim** |
-| `.\scripts\Get-PowerDiagnostics.ps1` | Coleta o estado de energia num relatório. Não altera nada. | não\*\* |
+| `.\scripts\Get-PowerDiagnostics.ps1` | Coleta o estado de energia num relatório em `diagnostics\`. Não altera nada. | não\*\* |
 | `.\scripts\Show-NetworkCheck.ps1` | Página no navegador com o botão *Verificar rede*. Não altera nada. | não |
 | `.\scripts\Enable-PrivacyMode.ps1 -PeerId <id>` | Liga o privacy mode só para um host. Roda na máquina que **controla**. | não |
 | [`docs/NETWORK-DIAGNOSTICS.md`](docs/NETWORK-DIAGNOSTICS.md) | Guia para gerar diagnóstico completo de rede, firewall e portas efêmeras. | não |
@@ -163,7 +170,7 @@ errado.
 
 ## Personalizando
 
-São quatro arquivos de configuração, e a diferença entre eles não é cosmética:
+São cinco arquivos de configuração, e a diferença entre eles não é cosmética:
 
 | Arquivo | Governa | Vai parar em |
 |---|---|---|
@@ -171,6 +178,7 @@ São quatro arquivos de configuração, e a diferença entre eles não é cosmé
 | `config/local.psd1` | opções de `LocalConfig` | `RustDesk_local.toml` (as duas) |
 | `config/version.psd1` | versão fixada e hash do `.msi` | nada — é lido na instalação |
 | `config/herdr.psd1` | opções do Herdr | `config.toml` do Herdr |
+| `config/power.psd1` | energia em notebook | plano de energia do Windows e daemon `RustDeskAwake` |
 
 **`default.psd1` e `local.psd1` não são intercambiáveis.** O RustDesk lê `RustDesk2.toml`
 por `Config` e `RustDesk_local.toml` por `LocalConfig`; uma chave escrita no arquivo errado é
@@ -193,10 +201,15 @@ notepad config\custom.psd1
 | Chave | Valor | Por quê |
 |---|---|---|
 | `enable-terminal` | `Y` | Habilita a função Terminal (RustDesk 1.4.0+). Explícito para não depender do default, que muda entre versões. |
-| `allow-logon-screen-password` | `Y` | Permite autenticar na tela de logon/bloqueio. Sem isso há relatos de a conexão travar em *Waiting for remote approval*. |
 | `verification-method` | `use-permanent-password` | Autenticação por senha, sem depender de alguém clicar "aceitar" — impossível com a tela bloqueada. |
 | `approve-mode` | `password` | Idem. |
-| `stop-service` | `N` | `Y` aqui desliga o acesso remoto inteiro. O watchdog também vigia esta chave. |
+| `stop-service` | `N` | `Y` aqui desliga o acesso remoto inteiro. O watchdog também vigia esta chave, na config do serviço. |
+
+`allow-logon-screen-password` saiu desta lista e do `default.psd1`: no cliente oficial ela não
+tem efeito. O RustDesk 1.5.5 só a lê das opções embutidas de um cliente personalizado
+(`get_builtin_option`), nunca do `RustDesk2.toml`, e ela só pesaria com `approve-mode = 'click'`.
+O que libera a senha na tela bloqueada é `approve-mode = 'password'` com a senha permanente
+gravada. Uma linha antiga dela no `.toml` é inofensiva.
 
 ### Conexão direta: o que dá para fazer contra a demora de ~10 s
 
@@ -231,18 +244,28 @@ caminho que não passa por lá:
 | `direct-server` | `Y` | Aceita conexão direta por IP. Quem conecta digita o IP em vez do ID: sem rendezvous, sem punch, sem relay. |
 | `direct-access-port` | `21118` | Porta dessa conexão direta (padrão do RustDesk). |
 | `enable-lan-discovery` | `Y` | A máquina aparece sozinha na aba de descoberta dos clientes da mesma rede. |
-| `enable-tcp-punch` | `Y` | Tenta atravessar NAT por TCP antes de usar relay. |
-| `enable-udp-punch` | `Y` | Tenta atravessar NAT por UDP, normalmente o caminho mais eficiente. |
-| `enable-ipv6-punch` | `Y` | Usa IPv6 quando disponível, evitando NAT e reduzindo a demora de abertura. |
 | `disable-udp` | `N` | Mantém UDP disponível para registro, NAT traversal e conexão direta. |
 | `allow-insecure-tls-fallback` | `N` | Não aceita fallback TLS inseguro se uma rede intermediária interferir na conexão. |
 
 O ID continua funcionando: isto **adiciona** um caminho, não substitui o existente.
 
+As três opções de punch valem para **quem conecta**, não para a máquina acessada: na 1.5.5 só
+o lado cliente as consulta (`src/client.rs`). Aplicar este repo só no host não acelera as
+conexões que chegam nele; elas contam quando esta máquina controla outra.
+
+| Chave | Valor | Por quê |
+|---|---|---|
+| `enable-tcp-punch` | `Y` | Tenta atravessar NAT por TCP antes de usar relay. |
+| `enable-udp-punch` | `Y` | Tenta atravessar NAT por UDP, normalmente o caminho mais eficiente. |
+| `enable-ipv6-punch` | `Y` | Usa IPv6 quando disponível, evitando NAT e reduzindo a demora de abertura. |
+
+O `Y` explícito pesa com servidor próprio: ali, UDP e IPv6 ausentes equivalem a `N`.
+
 As opções de punch ficam em `config/local.psd1` porque pertencem ao `LocalConfig`
 (`RustDesk_local.toml`); `disable-udp` e `allow-insecure-tls-fallback` ficam em
-`config/default.psd1` porque o RustDesk as lê do `Config`. Elas não forçam conexão direta nem desligam o relay: se o NAT, o
-firewall ou a rede não permitirem P2P, o RustDesk continua usando relay como fallback.
+`config/default.psd1` porque o RustDesk as lê do `Config`. Nenhuma delas força conexão direta
+nem desliga o relay: se o NAT, o firewall ou a rede não permitirem P2P, o RustDesk continua
+usando relay como fallback.
 
 - **Mesma rede:** resolvido, e confirmado na prática — pelo IP local a sessão abre
   visivelmente mais rápido (validado em 2026-08-10).
@@ -296,7 +319,8 @@ Isso é o controle automático de taxa (`enable-abr`). O que o repositório fixa
 O custo do último é visível: quem estiver na frente da máquina vê a área de trabalho sem
 fundo durante a sessão. Para manter o fundo, ponha `'allow-remove-wallpaper' = 'N'` no
 `config/custom.psd1`. Manter a máquina acordada durante sessões recebidas já vem ligado por
-padrão.
+padrão (`keep-awake-during-incoming-sessions`); o que isso muda num notebook está em
+[Notebooks](#notebooks-bateria-tampa-fechada-e-volta-do-ocioso).
 
 O resto é escolhido por **quem conecta**, na barra da sessão, e não pela config do host:
 
@@ -404,20 +428,30 @@ O instalador baixa o `.msi` da release do GitHub e **só executa depois de duas 
 2. **Assinatura Authenticode**, que precisa estar válida e conter `CN=PURSLANE`
 
 Se qualquer uma falhar, o arquivo é apagado sem ser executado e o script para com erro. Um
-pin com hash errado falha alto, em vez de instalar algo inesperado em silêncio.
+pin com hash errado falha alto, em vez de instalar algo inesperado em silêncio. O hash só vale para
+a versão do pin: com `-Version` diferente e sem `-Sha256`, resta a assinatura, e o log avisa.
 
-Para subir de versão: escolha uma release **não** marcada como *prerelease*, troque
-`Version` e `Sha256`, e rode `.\Setup.ps1 -Install`. Você não precisa lembrar de olhar: o CI
+Para subir de versão: escolha uma release **não** marcada como *prerelease* e troque
+`Version` e `Sha256`. Isso basta para máquinas novas. **`-Install` não atualiza um RustDesk já
+instalado**: ele só avisa que a versão difere do pin, e a verificação acusa `[FALHA]` até você
+alinhar. Na máquina que já tem o RustDesk, desinstale-o e rode `.\Setup.ps1 -Install` e
+`.\Setup.ps1 -Configure`, depois `.\Setup.ps1`, que também confere a senha. Faça isso sentado
+nela ou por outro acesso: a desinstalação derruba a sessão remota.
+
+Você não precisa lembrar de olhar o pin: o CI
 consulta a última estável a cada execução e emite um **aviso** apontando para
 `config/version.psd1` quando o pin fica para trás. Ele avisa e segue verde — ficar parado na
 versão fixada é o comportamento seguro, e um `exit 1` quebraria PRs de quem não encostou no
 pin. O limite é que o aviso só aparece quando o CI roda; repositório parado, ninguém vê.
 
-Para escapar do pin pontualmente:
+Para fixar **outra versão** só numa máquina, copie `config/version.psd1` para
+`version-custom.psd1` e troque `Version` **e** `Sha256` ali. Para escapar do pin pontualmente,
+numa máquina ainda sem RustDesk:
 
 ```powershell
-.\Setup.ps1 -Install -Version 1.4.8      # outra versão fixa
-.\Setup.ps1 -Install -Version latest     # última estável, sem verificação de hash
+.\scripts\Install-RustDesk.ps1 -Version X.Y.Z -Sha256 <hash>   # outra versão, hash e assinatura
+.\Setup.ps1 -Install -Version X.Y.Z                            # outra versão, só a assinatura
+.\Setup.ps1 -Install -Version latest                           # última estável, só a assinatura
 ```
 
 `latest` resolve pela API do GitHub, que já exclui prerelease — o `nightly` nunca entra.
@@ -458,7 +492,7 @@ das configurações (*unlock_pin*) e 2FA/TOTP. Este repositório não mexe nesse
 ```
 C:\Program Files\RustDesk\           binário (.msi da release fixada, escopo de máquina)
 serviço "rustdesk"                   Automatic + recovery: reiniciar 3× a cada 5s
-C:\ProgramData\RustDesk\
+C:\Program Files\setup-rustdesk\     só Administrador escreve aqui
   rustdesk-watchdog.ps1              watchdog materializado do template
   watchdog.log                       rotaciona em 1 MB, mantém 2000 linhas
   rustdesk-awake.ps1                 daemon de energia (só em notebook)
@@ -480,9 +514,26 @@ Tarefa "HerdrServer"                 usuário, no logon, sem limite de duração
 
 Duas camadas de proteção, de propósito: as **recovery actions do SCM** cobrem quedas do
 serviço em segundos; o **watchdog** cobre o que o SCM não vê — serviço desinstalado,
-desabilitado, **sem as próprias recovery actions**, `stop-service = 'Y'` na config (que deixa
-o acesso remoto morto com todos os indicadores verdes), o serviço **sem IPv6**, ou o
+desabilitado, **sem as próprias recovery actions**, `stop-service = 'Y'` na config do serviço
+(que deixa o acesso remoto morto com todos os indicadores verdes), o serviço **sem IPv6**, ou o
 firewall **sem regra de entrada** (que manda toda sessão para o relay).
+
+Quatro cuidados, porque as duas tarefas rodam como SYSTEM (implementados em 2026-12-22, ainda
+**não testados no Windows** — item 13 do [BACKLOG](BACKLOG.md)):
+
+- **Scripts e logs ficam em `C:\Program Files\setup-rustdesk`**, onde só Administrador escreve,
+  por herança da pasta. Até então ficavam em `C:\ProgramData\RustDesk`, que um usuário comum
+  pode criar antes do setup, e depois trocar o script que o SYSTEM executa. Quem já tinha o
+  watchdog ou o daemon migra com `.\Setup.ps1 -Watchdog` e `.\Setup.ps1 -Power`, que também
+  apagam os scripts antigos.
+- **O watchdog só edita a config do serviço**, nunca o `%APPDATA%` do usuário: SYSTEM gravando
+  em pasta que o usuário controla é outra porta para escalada. `stop-service = 'Y'` na config do
+  usuário é apontado pela verificação; quem corrige é `-Configure`.
+- **`stop-service = 'Y'` é corrigido com o serviço parado**, e a config é conferida antes de
+  subir o serviço. O serviço lê a opção da memória: trocar só o arquivo, com ele no ar, não
+  religava nada. Com sessão remota em curso, a correção espera a próxima passada.
+- **O `rustdesk.exe` é procurado em `Program Files` e no caminho registrado no serviço**, nunca
+  no PATH, que pode apontar para um binário qualquer.
 
 O caso do IPv6 é uma corrida no boot: o serviço é `AUTO_START` e sobe antes de a rede ficar
 pronta. O log mostra o motivo — `Failed to bind IPv6 socket ... (os error 11001)`, que é
@@ -519,9 +570,9 @@ são óbvias:
 
 1. **Fechar a tampa suspende a máquina.** O acesso remoto morre e nada avisa.
 2. **Uma sessão só de Terminal não conta como atividade.** O timer de ociosidade do Windows
-   olha teclado e mouse. Um agente rodando via Herdr pelo Terminal do RustDesk não produz
-   nenhum dos dois — a máquina dorme no meio do trabalho, que é exatamente o cenário que
-   este repositório existe para proteger.
+   olha teclado e mouse, e um agente rodando via Herdr pelo Terminal do RustDesk não produz
+   nenhum dos dois. O RustDesk 1.5.5 já compensa isso sozinho, segurando a máquina acordada
+   em qualquer sessão autenticada; o daemon daqui é a segunda camada (ver abaixo).
 3. **O watchdog não sabia o que era acordar.** Os gatilhos eram só o boot e a repetição de
    N minutos.
 
@@ -556,13 +607,22 @@ segundos ele pergunta se há sessão remota em curso (o processo `--cm`, o mesmo
 watchdog já usava) e, se houver, chama `SetThreadExecutionState` com `ES_SYSTEM_REQUIRED`.
 Ao desconectar, solta.
 
-Três detalhes que decidem se isso funciona:
+**O RustDesk faz o mesmo por conta própria.** Na 1.5.5, com qualquer sessão autenticada,
+inclusive só de Terminal, ele também pede `ES_SYSTEM_REQUIRED`, e `ES_DISPLAY_REQUIRED` se for
+de área de trabalho. A opção é `keep-awake-during-incoming-sessions`, ligada por padrão (só `N`
+desliga). O daemon continua como segunda camada, para quando ela estiver em `N`. Isso foi
+**lido no código, não observado** num notebook.
+
+Três detalhes que decidem se o daemon funciona:
 
 - **`ES_DISPLAY_REQUIRED` fica de fora.** Segura o sistema acordado e deixa o painel apagar.
 - **O estado é por *thread*, não por processo.** A chamada tem que sair da mesma thread que
   continua viva; um `Start-Job` perderia o bloqueio sem erro nenhum.
-- **Abaixo de 15% de bateria o bloqueio é solto**, mesmo com sessão ativa. Desligar por carga
-  zero no meio de um agente é pior do que suspender.
+- **Abaixo de 15% de bateria o daemon solta o bloqueio dele**, mesmo com sessão ativa, porque
+  desligar por carga zero no meio de um agente é pior do que suspender. **Isso não solta o do
+  RustDesk**: com a opção acima no padrão, a máquina segue acordada até a sessão fechar. Para o
+  limiar valer de fato, acrescente `'keep-awake-during-incoming-sessions' = 'N'` ao seu
+  `config/custom.psd1` (cópia do `default.psd1`); aí só o daemon segura.
 
 Sair sempre solta: há um `finally` e um handler de `PowerShell.Exiting`. Um daemon morto
 deixando a máquina insone para sempre seria pior do que não ter daemon. Quando o processo é
@@ -617,9 +677,10 @@ sessão do kernel é hibernada e restaurada, e o `LastBootUpTime` não avança. 
 | `Win+L` (bloqueia a tela) | acordada | **continua** | continua |
 | Fecha a tampa | **acordada** (painel apaga) | continua | continua |
 | Ocioso na tomada | acordada | continua | continua |
-| Ocioso na bateria, **com** sessão | **acordada** (daemon segura) | continua | continua |
+| Ocioso na bateria, **com** sessão | **acordada** (RustDesk e daemon seguram) | continua | continua |
 | Ocioso na bateria, **sem** sessão | suspende em 30 min | — | preservado, retoma ao acordar |
-| Bateria abaixo de 15%, com sessão | suspende | cai | preservado, retoma ao acordar |
+| Bateria abaixo de 15%, com sessão | **acordada**: o daemon solta, o RustDesk não | continua | continua, até a carga acabar |
+| O mesmo, com `keep-awake-during-incoming-sessions = 'N'` | suspende por ociosidade | cai | preservado, retoma ao acordar |
 | Hibernação ou logoff | — | cai | **morre junto** |
 
 ### Diagnóstico
@@ -635,8 +696,8 @@ interfaces`), as propriedades avançadas do driver — com `>>` nas que afetam e
 agressividade de roaming, banda preferida, economia de energia MIMO — e cada conexão e queda
 do Wi-Fi na janela, com o motivo (`WLAN-AutoConfig` 8001/8003). É só relatório: os nomes
 dessas propriedades mudam por fabricante e são traduzidos, então ajustá-las é decisão
-manual, uma por vez, medindo antes e depois. O arquivo contém o SSID; ele é local e não deve
-ir para o repositório.
+manual, uma por vez, medindo antes e depois. O arquivo contém o SSID e o BSSID; ele vai para a
+pasta `diagnostics\` do repositório, que o git ignora, e não deve ser versionado.
 
 Há também uma seção de **rede**, em qualquer máquina: as regras de firewall que citam o
 `rustdesk.exe`, cada esgotamento de portas efêmeras (`Tcpip` 4266/4231) na janela, os
@@ -688,7 +749,7 @@ O que **segue sem prova**, porque exige tampa fechada, suspensão ou bateria des
 
 - fechar a tampa e continuar alcançável;
 - o Windows de fato **não suspender** na bateria durante uma sessão só de Terminal;
-- o limiar de 15% com a bateria caindo de verdade;
+- o limiar de 15% com a bateria caindo de verdade, e o bloqueio do próprio RustDesk nessa hora;
 - o trigger de rede disparando numa troca de Wi-Fi — a consulta dele casa com os eventos
   reais, mas ele nunca foi visto disparando, e o histórico do notebook não ajuda;
 - o `Kernel-Power 507` e a conectividade em espera, que só existem em Modern Standby.
@@ -722,8 +783,8 @@ No active console user logged on, please connect and logon first.
 
 Isso **não é defeito de configuração**: nenhuma opção deste repositório, do RustDesk ou do
 Herdr faz o Terminal funcionar sem sessão. O caminho é conectar pela **área de trabalho
-remota**, fazer logon na tela de logon (é para isso que serve
-`allow-logon-screen-password = 'Y'`) e só então usar o Terminal.
+remota**, que aceita a senha permanente na tela de logon, fazer logon no Windows e só então
+usar o Terminal.
 
 Consequência prática para o Herdr: como a tarefa `HerdrServer` dispara **no logon**, uma
 máquina recém-iniciada e sem ninguém logado não tem servidor Herdr no ar — e nem teria como
@@ -801,6 +862,7 @@ Saídas, na ordem em que valem a pena:
 | `[advanced] scrollback_limit_bytes` | Aumenta o histórico — **só para panes criados depois**; os existentes mantêm o buffer atual |
 | `[ui] mouse_capture = false` | Devolve a roda ao terminal em vez de o multiplexador capturá-la |
 | `prefix` + `e` (`edit_scrollback`) | Abre o scrollback do pane num editor — serve para shells, **não** para o chat |
+| `prefix` + `[` (modo cópia) | Navega e seleciona no próprio pane por teclado — mesmo limite: shells, **não** o chat |
 
 #### Por que o modo cópia não resolve o chat do agente
 
@@ -829,10 +891,10 @@ Duas pegadinhas de ambiente ao rodar o script:
   nos caminhos de instalação do Git; sem isso, o fallback seria o `more.com`, que não
   rola para trás nem exibe acentos — ou seja, não resolveria nada.
 
-Duas correções em relação a versões anteriores desta nota: o Herdr 0.7.2 **não tem** modo
-cópia estilo tmux em `prefix` + `[` (o equivalente é `edit_scrollback`, em `prefix` + `e`),
-e **não há** bypass com `Shift` — o `right_click_passthrough_modifier` documenta que Shift
-é intencionalmente não suportado, porque terminais costumam reservá-lo.
+Duas correções em relação a versões anteriores desta nota: o Herdr **tem** modo cópia em
+`prefix` + `[`, desde a 0.6.5, e **não há** bypass com `Shift` — o
+`right_click_passthrough_modifier` documenta que Shift é intencionalmente não suportado,
+porque terminais costumam reservá-lo.
 
 #### Quando o RustDesk *está* na equação: o Terminal embutido
 
@@ -937,8 +999,8 @@ Com Wi-Fi instável — de qualquer um dos lados — isso vira rotina. A opção
 A chave interna é `terminal-persistent`. Com ela ligada, o shell continua vivo no host depois
 da queda, e a reconexão volta nele. Um Terminal persistente que ficou sem nenhuma aba aberta é
 limpo depois de 2 h ociosas. Os nomes e o comportamento foram conferidos no código do
-RustDesk 1.4.9; a reconexão com a opção ligada ainda não foi exercitada nesta stack nem
-revalidada no pin 1.5.0.
+RustDesk 1.4.9, e a chave e o prazo de 2 h de novo no da 1.5.5; a reconexão com a opção ligada
+ainda não foi exercitada nesta stack.
 
 O que **não** ajuda aqui é `force-always-relay` (*Sempre conectar via relay*): ele só pula a
 espera do punch na hora de conectar, e troca um P2P que funciona por um relay mais distante.
@@ -1002,6 +1064,13 @@ ar não faz nada.
 Por que `Interactive` e não SYSTEM: o servidor precisa viver na sessão do usuário
 (`SessionId 1`) para os agentes herdarem esse contexto. Na sessão 0 ele não serviria para
 nada aqui.
+
+**No `-All` elevado, quem sobe o servidor é essa mesma tarefa**, não um processo filho do
+setup, que herdaria a elevação. Desde o Herdr 0.9.4 um servidor elevado
+[recusa clientes sem elevação](https://github.com/herdrdev/herdr/blob/v0.9.5/docs/next/website/src/content/docs/windows-beta.mdx):
+um terminal comum não conectaria até o próximo logon. Não ligue `allow_unelevated_clients` para
+contornar; os panes rodariam como Administrador. (Implementado em 2026-12-22, não testado no
+Windows.)
 
 **O launcher resolve o `herdr.exe` a cada logon**, pelos caminhos estáveis que o instalador
 mantém (`%LOCALAPPDATA%\Programs\Herdr\bin` e `~\.herdr\packages\standalone\current`), e
@@ -1078,7 +1147,7 @@ redraw_on_focus_gained = true         # a superfície corrompe mais em sessão r
 delivery = "herdr"                    # toast dentro da TUI — atravessa o transporte
 
 [ui.sound]
-enabled = false                       # o player de som do Herdr no Windows está quebrado (ver abaixo)
+enabled = false                       # quebrado no Windows até a 0.8.0; falta testar (ver abaixo)
 
 [session]
 resume_agents_on_restore = true       # retoma os agentes após restart do servidor
@@ -1090,9 +1159,16 @@ pane_history = true                   # preserva a tela dos panes entre restarts
 scrollback_limit_bytes = 10485760     # 10 MB de histórico por pane
 ```
 
-Sobre `[experimental] pane_history`: é experimental e vem desligado. Ligamos aqui porque
-queda de conexão em rede alheia é o caso comum, não a exceção — se preferir o
-comportamento oficial, remova a seção.
+Sobre `[experimental] pane_history`: é experimental e vem desligado. Ligamos aqui para a tela
+dos panes voltar depois de um restart do servidor — se preferir o comportamento oficial, remova
+a seção.
+
+> **`pane_history` grava em disco o que aparece nos panes.** O conteúdo vai para
+> `session-history.json`, ao lado do `session.json` do Herdr, e pode incluir senhas, tokens e
+> prompts exibidos na tela; de lá ele entra em backups. É por isso que o Herdr
+> [o deixa desligado](https://github.com/herdrdev/herdr/blob/v0.9.5/docs/next/website/src/content/docs/session-state.mdx).
+> Se você costuma ver segredos no terminal, ponha `pane_history = $false` no
+> `herdr-custom.psd1`.
 
 Aplique (só a config, sem mexer em instalação nem autostart):
 
@@ -1109,37 +1185,19 @@ herdr server reload-config
 O comando responde `"status":"applied"` com `diagnostics` vazio quando o arquivo é válido
 — se houver erro de sintaxe, ele aparece ali em vez de derrubar o servidor.
 
-#### Som do Herdr não toca no Windows
+#### Som do Herdr no Windows
 
-`[ui.sound] enabled` está `false` de propósito: **não é preferência, é um bug do Herdr.**
-Verificado no Herdr 0.7.2-preview, Windows 11.
+`[ui.sound] enabled` está `false` por causa de um defeito do Herdr que **já foi corrigido na
+0.8.0** (`#1330` no [CHANGELOG](https://github.com/herdrdev/herdr/blob/v0.9.5/CHANGELOG.md)):
+o player de mp3 do Windows esperava eventos do WPF que nunca chegavam num console, estourava
+15 s e saía sem tocar nada. Verificamos o defeito na 0.7.2-preview; **a correção ainda não foi
+testada nesta stack**, e por isso o padrão continua desligado.
 
-O Herdr não toca o mp3 no próprio processo — ele spawna
+Para testar com a 0.8.0 ou mais nova, ponha `enabled = $true` em `'ui.sound'` no
+`herdr-custom.psd1` e aplique. Se não tocar, olhe o `%APPDATA%\herdr\herdr-client.log`: quem toca
+é o cliente, e o log do servidor mostra `outcome="ok"` mesmo quando o som falha.
 
-```
-powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command <script>
-```
-
-e esse script usa `System.Windows.Media.MediaPlayer`. Esse tipo é do WPF e sinaliza
-`MediaOpened`/`MediaEnded` através de um *dispatcher*, que só entrega eventos enquanto
-alguém bombeia a fila de mensagens. Num PowerShell de console ninguém bombeia: o laço de
-espera roda até o deadline de 15 s, o `Play()` é chamado com o prazo já vencido e o
-`Close()` vem em seguida — o som é cortado antes de sair. O script termina com
-`throw 'sound playback timed out'`, e o Herdr registra:
-
-```
-WARN herdr::sound: sound playback failed sound=Done err=player exited with exit code: 1
-```
-
-Onde conferir, se quiser reproduzir: `%APPDATA%\herdr\herdr-client.log`. O log do
-*servidor* mostra a notificação como `outcome="ok"` — quem falha é o cliente, então olhar
-só o servidor engana.
-
-Isso é independente do RustDesk: o áudio da transmissão funciona (confirmado com áudio de
-navegador na mesma sessão). Nenhuma opção de configuração contorna — `ui.sound.path` troca
-o arquivo, não o player. Também não é ExecutionPolicy: o script já roda com `Bypass`.
-
-Se quiser aviso sonoro assim mesmo, a rota que funciona em console é o `SoundPlayer`, que
+Sem depender do Herdr, a rota que funciona em console é o `SoundPlayer`, que
 é síncrono e não depende de dispatcher — chamado por fora do Herdr, por exemplo num hook
 `Stop` do Claude Code:
 
@@ -1168,6 +1226,7 @@ Pelo Terminal do RustDesk, estes atalhos são o que substitui o mouse. O prefixo
 | `prefix` + `z` | Zoom no pane (alterna) | O melhor uso de tela pequena: um pane ocupa tudo |
 | `prefix` + `b` | Mostra/esconde a sidebar | Recupera colunas quando precisa do conteúdo |
 | `prefix` + `e` | Abre o scrollback do pane num editor | Rolagem por teclado em panes de **shell** |
+| `prefix` + `[` | Modo cópia: navega e seleciona por teclado | O mesmo, sem sair do pane |
 | `prefix` + `h` `j` `k` `l` | Move o foco entre panes | Navegação sem clique |
 | `prefix` + `tab` | Alterna para o próximo pane | Ida e volta rápida |
 | `prefix` + `c` / `prefix` + `1..9` | Nova aba / vai para a aba N | Com a barra de abas escondida, é como se navega |
@@ -1208,6 +1267,8 @@ scripts/network-check.html      a página: botão, caixa de resultado, estilo
 scripts/Test-RustDeskSetup.ps1  verificação (PASS/FALHA/AVISO, exit 1 se falhar)
 scripts/watchdog/               template do watchdog
 scripts/awake/                  template do daemon de energia
+scripts/linux/setup-herdr.sh    Herdr no Linux: instala, configura e autostart
+docs/                           tutorial, diagnóstico de rede e Linux
 tests/RustDeskToml.Tests.ps1    testes de TOML, pin, WhatIf e regressões, sem instalação real
 tests/Test-Syntax.ps1           parser + ASCII em todos os scripts
 tests/Power.Harness.ps1         harness de execução, com powercfg stubado
@@ -1224,8 +1285,9 @@ Este repositório é validado no Windows. Há **suporte inicial** para Linux em
 unit) está automatizado em `scripts/linux/setup-herdr.sh` e foi executado em Ubuntu 26.04;
 o RustDesk está documentado passo a passo, mas ainda é manual.
 
-A armadilha equivalente à "tela bloqueada" lá é outra: **acesso à tela de logon exige X11**,
-não Wayland.
+A armadilha equivalente à "tela bloqueada" lá é outra: **com Wayland, a tela de logon só é
+acessível pela captura DRM** (RustDesk 1.5.4+, desligada por padrão). Sem ela, exige X11, que
+GNOME 50 e KDE Plasma 6.8 não oferecem mais.
 
 ---
 
@@ -1374,9 +1436,10 @@ porque a evidência é o que dá confiança, não a afirmação:
 O servidor antigo morreu com o logoff e um novo nasceu **1s após a tarefa disparar**,
 antes de qualquer cliente ser aberto.
 
-Sobre o `LastTaskResult` dessa tarefa: `267009` (`0x41301`, `SCHED_S_TASK_RUNNING`) é o
-valor **saudável** — `herdr server` roda em foreground, então a tarefa fica ativa enquanto
-o servidor vive. Um `0` ali significaria que ele saiu.
+Para saber se essa tarefa está de pé, olhe o **estado** (`Running`), não o `LastTaskResult`:
+`herdr server` roda em foreground, então a tarefa fica ativa enquanto o servidor que ela subiu
+vive. O `267009` só aparece enquanto o último pedido de execução é o que está rodando — ver
+[Armadilhas conhecidas](#armadilhas-conhecidas).
 
 Nenhuma verificação automatizada cobre o caminho real de ponta a ponta: **conectar de
 outra máquina com a tela bloqueada e abrir o Terminal**. As checagens confirmam que a
@@ -1402,8 +1465,7 @@ Terminal seguiu executando e nada travou. Ao fim, `query session` continuava com
 
 Vale o registro preciso do que esse ponto de dado cobre: uma sessão **já conectada**
 sobrevivendo ao bloqueio. Ele não exercita a conexão *nova* contra a tela de logon — para
-isso é preciso desconectar antes de bloquear, e é o caminho que o `allow-logon-screen-password`
-serve. O teste de 2026-08-06 cobriu esse outro caminho.
+isso é preciso desconectar antes de bloquear. O teste de 2026-08-06 cobriu esse outro caminho.
 
 Na mesma data, o **caminho completo** também foi exercitado: desconectar, bloquear a tela
 com a máquina sem ninguém conectado, e então **conectar do zero**. A tela de logon apareceu,
@@ -1423,8 +1485,8 @@ desconectar **não** encerra a sessão do Windows.
 
 O que este teste **não** cobriu, para não se confundir depois: houve bloqueio e
 desbloqueio de tela, não logoff. O processo do servidor Herdr seguiu sendo o mesmo de
-antes do teste e a tarefa `HerdrServer` não foi disparada por ele — então o autostart
-continua sem observação real, como descrito acima.
+antes do teste e a tarefa `HerdrServer` não foi disparada por ele. A prova do autostart é a do
+logoff real de 2026-08-06, no começo desta seção.
 
 Se falhar mesmo com tudo verde, olhe os logs:
 

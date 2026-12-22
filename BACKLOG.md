@@ -45,14 +45,20 @@ Revisado em **2026-12-12**: o pin do RustDesk subiu para **1.5.5** (release de 2
 conferência do MSI, hash SHA-256 e assinatura Authenticode. O assunto do certificado passou de
 `CN=PURSLANE` para `CN=Purslane`, com o mesmo número de registro.
 
-Ordenado por **risco de morder**, não por esforço.
+Revisado em **2026-12-22**: uma revisão completa do código, feita num Mac e sem Windows à mão,
+mudou onde ficam os scripts de SYSTEM, o que o watchdog edita, como o `rustdesk.exe` é achado, como
+o Herdr sobe no `-All`, a gravação da senha, a instalação do `.msi` e o `-Configure`. Nada disso
+rodou no Windows: é o item **13**, hoje o de maior risco.
+
+Os itens nasceram ordenados por **risco de morder**, não por esforço; os números não mudam.
 
 ---
 
-## 0. O suporte a notebook nunca rodou num notebook
+## 0. O suporte a notebook: falta tampa, suspensão real e bateria
 
-Escrito em 2026-08-20. É o item de maior risco do repositório hoje, porque é código novo que
-mexe em configuração de sistema e cujo caminho de execução ninguém percorreu.
+Escrito em 2026-08-20, quando ninguém tinha percorrido esse caminho. Desde então ele rodou em dois
+notebooks (revisões de 2026-09-25 e 2026-11-12, abaixo); o que resta está na tabela *continua
+manual e pendente*.
 
 O que **foi** verificado, na máquina de referência (desktop, Windows 11 Pro 26200 pt-BR):
 
@@ -167,8 +173,8 @@ O que **continua manual e pendente**, com o passo a passo:
 |---|---|
 | Fechar a tampa e continuar alcançável | Conectar de outra máquina, fechar a tampa (na tomada e depois na bateria), confirmar que a sessão segue. `powercfg /lastwake` e o log de `Kernel-Power 42` não podem ganhar entrada |
 | A suspensão por ociosidade na bateria, **sem** sessão | Tirar da tomada, não tocar por 30 min: tem que suspender (`Kernel-Power 42`) |
-| O daemon segurando uma suspensão **real** | Na bateria, sessão só de Terminal por mais de 30 min sem teclado nem mouse locais: não pode suspender. `awake.log` tem que mostrar `Segurando a maquina acordada` e o `/requests` elevado o `[PROCESS] ...powershell.exe` |
-| O limiar com descarga de verdade | Mesma sessão até a carga passar de 15%: `awake.log` registra `bateria caiu para`, e a máquina suspende. A leitura de carga foi real; a queda foi encenada |
+| O daemon segurando uma suspensão **real** | Na bateria, sessão só de Terminal por mais de 30 min sem teclado nem mouse locais: não pode suspender. `awake.log` tem que mostrar `Segurando a maquina acordada` e o `/requests` elevado o `[PROCESS] ...powershell.exe`. **O RustDesk 1.5.5 também segura** (`keep-awake-during-incoming-sessions`, ligada por padrão): o `rustdesk.exe` deve aparecer junto, e para provar o daemon sozinho é preciso pôr essa chave em `N` |
+| O limiar com descarga de verdade | Mesma sessão até a carga passar de 15%: `awake.log` registra `bateria caiu para`. A máquina só deve suspender com `keep-awake-during-incoming-sessions = 'N'`; no padrão, o RustDesk continua segurando. Vale testar os dois. A leitura de carga foi real; a queda foi encenada |
 | O trigger de rede **disparando** | Desligar e religar o Wi-Fi e procurar uma passada ~30 s depois no `watchdog.log`. **A evidência histórica aqui é negativa**: em 05, 07 e 11/11 houve `NetworkProfile 10000` sem passada 30 s depois. A tarefa de então era anterior ao #33 e não dá para saber se já tinha o trigger; a de hoje tem (conferido no XML, e a consulta casa com os eventos reais) |
 | O trigger de resume depois da reinstalação de hoje | Suspender e acordar: passada do watchdog ~20 s depois. No daemon o esperado é **nada** — a instância viva recusa a nova. Falta ver se essa recusa por trigger também grava `0x800710E0` |
 | Conectar de fora com a tela bloqueada, **na bateria** | `Win+L`, tirar da tomada, conectar e abrir o Terminal |
@@ -178,7 +184,7 @@ quarto defeito. Em S3 a chave não faz nada, e não foi revertida.
 
 **Próximo passo — combinado em 2026-08-21:** este item recebe um **relatório da execução num
 notebook**. A ordem é: `.\scripts\Get-PowerDiagnostics.ps1` **antes** de aplicar (linha de
-base, e é somente leitura), depois `.\Setup.ps1 -All` como Administrador, guardando a saída
+base, e é somente leitura; grava em `diagnostics\`), depois `.\Setup.ps1 -All` como Administrador, guardando a saída
 das duas coisas. Com ela em mãos os itens 2 a 11 da seção *Verificação* do plano viram
 conferência de evidência em vez de suposição. Até o relatório chegar não há trabalho a fazer
 aqui, e nada deve ser construído por cima do passo de energia.
@@ -196,10 +202,10 @@ o daemon a cada 30 s são baratos no papel; ninguém mediu.
 
 ---
 
-## 1. Dois caminhos nunca executados (Windows zerado)
+## 1. A instalação do Herdr nunca rodou num Windows zerado
 
-O repositório existe para máquina zerada, e são justamente estes dois trechos que nenhuma
-execução exercitou:
+**Os outros dois caminhos fecharam em 2026-12-11** (revisão no fim do item). O repositório existe
+para máquina zerada, e estes eram os trechos que nenhuma execução tinha exercitado:
 
 | O quê | Por que não foi validado |
 |---|---|
@@ -263,7 +269,7 @@ senha nem verificar. Corrigido: a senha é gravada antes, o passo do Herdr não 
 
 ---
 
-## 2. A correção da ordem do `-All` não foi validada em máquina zerada
+## 2. ~~A correção da ordem do `-All` não foi validada em máquina zerada~~ — fechado em 2026-12-11
 
 Numa máquina zerada os `RustDesk2.toml` não existem — o RustDesk os cria na primeira vez
 que roda em cada perfil. O `-Configure` não tinha o que editar e o `-All` terminava com 7
@@ -320,10 +326,11 @@ display e portanto não exercita nada do RustDesk.
 Para o Linux chegar ao nível do Windows falta:
 
 - `setup.sh` equivalente ao `Setup.ps1` (instalação, unit, as duas configs, verificação)
-- equivalente do watchdog — o `Restart=on-failure` da unit cobre quedas, mas não a
-  vigilância de `stop-service = 'Y'`
+- equivalente do watchdog — a unit oficial não tem `Restart=`, então nem queda do serviço está
+  coberta (o drop-in está em `docs/linux.md`), e falta a vigilância de `stop-service = 'Y'`
 - verificação automatizada (não há par do `Test-RustDeskSetup.ps1`)
-- uma máquina Linux com ambiente gráfico para validar o caminho da tela de logon com X11
+- uma máquina Linux com ambiente gráfico para validar a tela de logon: captura DRM no Wayland
+  (1.5.4+) e X11 onde ele ainda existe
 
 ---
 
@@ -607,6 +614,37 @@ do `LocalConfig` não valem nelas. As linhas antigas no `RustDesk.toml` são ino
 
 ---
 
+## 13. As mudanças de 2026-12-22 nunca rodaram no Windows
+
+Escrito em 2026-12-22. Saíram de uma revisão feita num Mac: o que não depende do Windows foi
+conferido em `pwsh` 7, e o `Power.Harness.ps1` não roda fora do Windows. Antes de confiar, rode o
+CI e depois isto numa máquina real, com outro acesso à mão:
+
+| O quê | O que conferir |
+|---|---|
+| Scripts de SYSTEM e logs em `C:\Program Files\setup-rustdesk` | Rodar `-Watchdog` e `-Power` numa máquina que já tinha as tarefas: as duas apontam para a pasta nova, os logs crescem lá e os `.ps1` antigos somem de `C:\ProgramData\RustDesk`. `icacls` da pasta não pode dar escrita a `Usuários` |
+| Watchdog só na config do serviço | `stop-service = 'Y'` no `RustDesk2.toml` do usuário: a verificação acusa, o watchdog não toca no arquivo |
+| `stop-service = 'Y'` na config do serviço | Sem sessão aberta: a passada seguinte para o serviço, corrige, sobe, e a máquina volta a aceitar conexão. Com sessão aberta: adia e registra no log |
+| Busca do executável | Com o RustDesk instalado fora de `Program Files`, o setup o acha pelo serviço; um `rustdesk.exe` solto no PATH é ignorado |
+| Herdr no `-All` elevado | Máquina sem servidor no ar: ao fim do `-All`, um terminal **sem** elevação abre o `herdr` e conecta. O dono do processo não pode estar elevado |
+| `Get-PowerDiagnostics.ps1` sem elevação | Grava em `diagnostics\` e não cria `C:\ProgramData\RustDesk` |
+| `default.psd1` sem `allow-logon-screen-password` | `Win+L`, desconectar e conectar do zero com a senha permanente. Pelo código nada muda |
+| Senha com espaço, aspas e barra invertida | `Set-RustDeskPassword.ps1` com uma senha **de teste** como `teste a"b\`, e conectar de outro aparelho com ela. Só a conexão prova: um escape errado gravaria outra senha com `Done!`, e a verificação só confere que existe senha. Depois, grave a definitiva |
+| `.msi` baixado em `Program Files\setup-rustdesk\download-<guid>` | Máquina sem RustDesk: `-Install` instala e a pasta `download-…` some. Ela só fica se o `msiexec` falhar |
+| `-Version` diferente do pin | Máquina sem RustDesk: sem `-Sha256`, instala e o log avisa que só a assinatura foi conferida; com `-Sha256` errado em `Install-RustDesk.ps1`, aborta sem executar |
+| `-Configure` com erro no meio | Com o `RustDesk2.toml` do usuário aberto em modo exclusivo por outro processo, o script falha **e** o serviço termina `Running` |
+| Código de saída do `Setup.ps1` | Com alguma `[FALHA]` na verificação, `powershell.exe -File .\Setup.ps1` devolve `1`; sem falha, `0` |
+
+Dois pontos que vieram da mesma revisão e só uma máquina responde:
+
+- **O bloqueio do próprio RustDesk.** O código da 1.5.5 segura a máquina acordada em toda sessão
+  autenticada. Conferir com `powercfg /requests`, elevado, numa sessão só de Terminal. Se
+  confirmar, decidir se o daemon ainda se paga.
+- **O som do Herdr.** Corrigido na 0.8.0 (`#1330`) e não testado aqui. Se tocar no Windows, religar
+  `'ui.sound'` em `config/herdr.psd1` e encurtar a seção do README.
+
+---
+
 ## Ideias, não compromissos
 
 - **A verificação diária sem elevação termina com 5 `AVISO requer Administrador`.** É o
@@ -629,9 +667,10 @@ do `LocalConfig` não valem nelas. As linhas antigas no `RustDesk.toml` são ino
   commits), não só a árvore de trabalho, atrás de segredo, `.toml` versionado em algum
   momento e caminho de máquina pessoal: nada. Os `RustDesk*.toml` estão no `.gitignore`
   desde o primeiro commit dele, então nunca houve janela de exposição.
-- `Setup.ps1 -Uninstall` que reverta tudo (hoje só o watchdog tem `-Uninstall`).
-- Hook de som no Windows via `SoundPlayer`, já que o do Herdr é quebrado lá — o README
-  registra a rota que funciona, o repo não a instala.
+- `Setup.ps1 -Uninstall` que reverta tudo (hoje só `Install-Watchdog.ps1` e
+  `Install-AwakeGuard.ps1` têm `-Uninstall`).
+- Hook de som no Windows via `SoundPlayer`, se o do Herdr (corrigido na 0.8.0, item 13) não
+  bastar — o README registra a rota, o repo não a instala.
 - ~~CI que rode os testes e o parser a cada PR.~~ **Feito em 2026-08-11**:
   `.github/workflows/ci.yml` roda `tests/Test-Syntax.ps1` (parser + ASCII em todos os
   scripts) e `tests/RustDeskToml.Tests.ps1`, mais um guarda contra `.toml`/`.bak`/`.log`

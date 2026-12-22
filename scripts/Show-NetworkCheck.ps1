@@ -307,7 +307,11 @@ $pagina = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'network-check.html'),
 # TcpListener em vez de HttpListener: este nao exige reserva de URL (netsh http
 # add urlacl) nem Administrador. So o loopback: ninguem na rede alcanca.
 
-$token = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+# Gerador criptografico: Get-Random e previsivel. Create()/GetBytes() vale no 5.1 e no 7.
+$bytesToken = New-Object byte[] 16
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytesToken) } finally { $rng.Dispose() }
+$token = -join ($bytesToken | ForEach-Object { '{0:x2}' -f $_ })
 $html  = [Text.Encoding]::UTF8.GetBytes($pagina.Replace('__TOKEN__', $token))
 
 function Send-Resposta($stream, [int]$codigo, [string]$tipo, [byte[]]$corpo) {

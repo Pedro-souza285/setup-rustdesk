@@ -32,15 +32,18 @@ RustDesk, servico, trafego, portas efemeras e desconexoes recentes.
 Para o relatorio amplo de energia, rede, tarefas e logs:
 
 ```powershell
-.\scripts\Get-PowerDiagnostics.ps1 -NoHtmlReports |
-    Tee-Object -FilePath .\diagnostics\power-network-diagnostics.txt
+.\scripts\Get-PowerDiagnostics.ps1 -NoHtmlReports
 ```
+
+O próprio script grava `diagnostics\power-diagnostics-<data>.txt` e imprime o caminho no fim.
+Não use `Tee-Object` aqui: a saída na tela não passa pelo pipeline, e o arquivo sairia vazio.
+O relatório traz SSID e BSSID do Wi-Fi; revise antes de compartilhar.
 
 Os arquivos em `diagnostics\` sao artefatos locais e nao devem ser commitados.
 Apague-os depois de compartilhar o resultado, se nao forem necessarios:
 
 ```powershell
-Remove-Item .\diagnostics\network-check.json, .\diagnostics\power-network-diagnostics.txt -Force
+Remove-Item .\diagnostics\network-check.json, .\diagnostics\power-diagnostics-*.txt -Force
 ```
 
 ## Coleta completa para uma LLM
@@ -195,7 +198,9 @@ No setup deste repositorio, as opcoes de NAT punch pertencem ao
 `RustDesk_local.toml` (`LocalConfig`), enquanto `disable-udp`,
 `allow-insecure-tls-fallback`, `direct-server`, `direct-access-port` e
 `enable-lan-discovery` pertencem ao `RustDesk2.toml`
-(`Config`). Uma chave no arquivo errado pode ser ignorada sem erro.
+(`Config`). Uma chave no arquivo errado pode ser ignorada sem erro. As de punch
+só agem na máquina que **conecta**: para investigar uma sessão que caiu no
+relay, confira-as no cliente, não no host.
 
 ### 5. Portas efemeras e processos
 
@@ -299,7 +304,7 @@ causar o pico. Nao aumente a faixa global de portas antes dessa correlação.
 Ao enviar os resultados para uma LLM, inclua:
 
 1. o JSON de `Show-NetworkCheck.ps1 -Json`;
-2. o texto de `Get-PowerDiagnostics.ps1 -NoHtmlReports`;
+2. o arquivo gerado por `Get-PowerDiagnostics.ps1 -NoHtmlReports`;
 3. os blocos de firewall, DNS, servico/listeners e portas efemeras;
 4. todos os eventos `4231/4266` dos ultimos 30 dias;
 5. snapshots do monitor, se existirem;

@@ -64,7 +64,8 @@ Duas diferenças em relação ao Windows que vale saber:
   ao contrário do `config/herdr.psd1`.
 
 O `config.toml` gerado liga `pane_history`, que **grava em disco o que aparece nos panes**,
-segredos inclusive. Se isso incomoda, troque para `false`.
+segredos inclusive. Se isso incomoda, troque para `false`; o README explica em
+[Configuração recomendada](../README.md#configuração-recomendada).
 
 ### O passo que exige root: `linger`
 

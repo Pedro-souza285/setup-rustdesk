@@ -275,8 +275,23 @@ if ($NoStart) {
     $log += 'servidor ja esta rodando - nada a fazer'
 } elseif ($PSCmdlet.ShouldProcess('herdr server', 'iniciar o servidor headless')) {
     try {
-        Start-Process -FilePath $paths.Exe -ArgumentList 'server' -WindowStyle Hidden | Out-Null
-        if (Wait-HerdrServer -TimeoutSeconds $StartupTimeoutSeconds `
+        # Elevado, um Start-Process daria ao servidor o token de Administrador, e
+        # desde a 0.9.4 um servidor elevado recusa cliente comum (alem de os
+        # agentes rodarem como admin). A tarefa e Interactive/Limited: sobe sem
+        # elevacao mesmo a partir daqui.
+        $pedido = $true
+        if (-not (Test-Elevated)) {
+            Start-Process -FilePath $paths.Exe -ArgumentList 'server' -WindowStyle Hidden | Out-Null
+        } elseif (Get-ScheduledTask -TaskName $paths.TaskName -ErrorAction SilentlyContinue) {
+            Start-ScheduledTask -TaskName $paths.TaskName -ErrorAction Stop
+        } else {
+            $pedido = $false
+        }
+
+        if (-not $pedido) {
+            $log += "AVISO: servidor nao iniciado: sem a tarefa '$($paths.TaskName)' ele subiria como Administrador."
+            $log += '  Abra "herdr" num terminal comum, sem elevacao.'
+        } elseif (Wait-HerdrServer -TimeoutSeconds $StartupTimeoutSeconds `
                              -PollMilliseconds $StartupPollMilliseconds) {
             $log += 'servidor iniciado'
         } else {

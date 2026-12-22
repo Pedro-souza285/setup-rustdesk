@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Instala o watchdog do RustDesk em ProgramData e cria a tarefa agendada.
+    Instala o watchdog do RustDesk em Program Files e cria a tarefa agendada.
 
 .DESCRIPTION
     A tarefa roda como SYSTEM: no boot, a cada N minutos, ao acordar de uma
@@ -8,6 +8,10 @@
     de o servico ser removido ou desabilitado; as recovery actions do SCM
     (aplicadas por Install-RustDesk.ps1) cobrem quedas, que sao mais rapidas
     de detectar.
+
+    O script fica em Program Files\setup-rustdesk, onde so Administrador grava.
+    Ate 2026-12 ele ia para ProgramData\RustDesk, que um usuario comum pode criar
+    antes e continuar dono: a copia de la e apagada aqui.
 
 .NOTES
     Exige Administrador.
@@ -28,7 +32,7 @@ $paths = Get-RustDeskPaths
 
 if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $paths.TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $paths.WatchdogScript -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $paths.WatchdogScript, $paths.LegacyWatchdogScript -Force -ErrorAction SilentlyContinue
     Write-Host "  watchdog removido (tarefa $($paths.TaskName) e script)"
     return
 }
@@ -39,23 +43,21 @@ if (-not $paths.Installed) { throw 'RustDesk nao esta instalado. Rode Setup.ps1 
 $template = Join-Path $PSScriptRoot 'watchdog\rustdesk-watchdog.ps1'
 if (-not (Test-Path -LiteralPath $template)) { throw "template nao encontrado: $template" }
 
-if (-not (Test-Path -LiteralPath $paths.WatchdogDir)) {
-    New-Item -ItemType Directory -Path $paths.WatchdogDir -Force | Out-Null
+if (-not (Test-Path -LiteralPath $paths.SystemDir)) {
+    New-Item -ItemType Directory -Path $paths.SystemDir -Force | Out-Null
 }
-
-# lista de configs vigiadas, no formato de array literal do PowerShell
-$cfgLiteral = (@($paths.UserConfig, $paths.ServiceConfig) |
-               ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ', '
 
 # .Replace() e substituicao literal; -replace trataria a barra invertida dos
 # caminhos do Windows como escape de regex.
 $content = Get-Content -LiteralPath $template -Raw
 $content = $content.Replace('__EXE__',      $paths.Exe)
 $content = $content.Replace('__LOGFILE__',  $paths.WatchdogLog)
-$content = $content.Replace('__CFGFILES__', $cfgLiteral)
+# So a config do SERVICO. A do usuario fica numa pasta que ele controla, e um
+# processo SYSTEM que grava la segue qualquer link que ele puser no caminho.
+$content = $content.Replace('__SVCCONFIG__', $paths.ServiceConfig)
 $content = $content.Replace('__SVCLOGDIR__', $paths.ServiceLogDir)
 
-if ($content -match '__(EXE|LOGFILE|CFGFILES|SVCLOGDIR)__') {
+if ($content -match '__(EXE|LOGFILE|SVCCONFIG|SVCLOGDIR)__') {
     throw 'algum marcador do template nao foi substituido - abortando para nao instalar script quebrado'
 }
 
@@ -128,6 +130,11 @@ Register-ScheduledTask -TaskName $paths.TaskName -Action $action -Trigger $trigg
 $reg = Get-ScheduledTask -TaskName $paths.TaskName -ErrorAction SilentlyContinue
 if (-not $reg) {
     throw "a tarefa '$($paths.TaskName)' nao existe apos o registro. Sem watchdog, uma queda do servico so seria corrigida na mao."
+}
+# So depois do registro: ate ali a tarefa antiga ainda apontava para este arquivo.
+if (Test-Path -LiteralPath $paths.LegacyWatchdogScript) {
+    Remove-Item -LiteralPath $paths.LegacyWatchdogScript -Force -ErrorAction SilentlyContinue
+    $log += "copia antiga em ProgramData: $(if (Test-Path -LiteralPath $paths.LegacyWatchdogScript) { 'AVISO: nao foi possivel apagar' } else { 'apagada' })"
 }
 $rep = $reg.Triggers[0].Repetition
 $dur = if ($rep.Duration) { $rep.Duration } else { 'indefinida' }
