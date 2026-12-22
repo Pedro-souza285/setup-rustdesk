@@ -1136,6 +1136,7 @@ It 'opcao ausente vale o padrao do RustDesk, com as excecoes' {
         @('audio-input',          '',  'Mic', $false), @('approve-mode', 'password', $null, $false),
         # ausente = checagem LIGADA, e o repo a quer desligada
         @('enable-check-update',  'N', $null, $false), @('enable-tcp-punch',    'Y', $null, $true),
+        @('force-always-relay',   'N', $null, $true),  @('force-always-relay',  'Y', $null, $false),
         # com servidor proprio, ausente equivale a 'N'
         @('enable-udp-punch',     'Y', $null, $false), @('enable-ipv6-punch',   'Y', $null, $false)
     )) {

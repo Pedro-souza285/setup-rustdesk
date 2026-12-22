@@ -142,7 +142,7 @@ function Test-RustDeskOptionValue {
         Chave ausente nao e sinonimo de errada: ao gravar o valor padrao, o
         RustDesk remove a chave. Vale a regra de option2bool (hbb_common,
         config.rs): enable-* ausente e ligado; allow-*, stop-service,
-        direct-server e disable-udp ausentes sao desligados; o resto e texto, e
+        direct-server, force-always-relay e disable-udp ausentes sao desligados; o resto e texto, e
         ausente e vazio.
     .NOTES
         enable-udp-punch e enable-ipv6-punch ficam de fora: com servidor proprio
@@ -162,7 +162,7 @@ function Test-RustDeskOptionValue {
     if ($Key -in 'enable-udp-punch', 'enable-ipv6-punch') { return ($Expected -eq '') }
 
     $efetivo = if ($Key -like 'enable-*') { 'Y' }
-               elseif ($Key -like 'allow-*' -or $Key -in 'stop-service', 'direct-server', 'disable-udp') { 'N' }
+               elseif ($Key -like 'allow-*' -or $Key -in 'stop-service', 'direct-server', 'force-always-relay', 'disable-udp') { 'N' }
                else { '' }
     return ($Expected -eq $efetivo -or $Expected -eq '')
 }
