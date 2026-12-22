@@ -85,8 +85,9 @@ mensagem. Não tente contornar editando `RustDesk.toml`: ele guarda hash e salt.
 - **A versão do RustDesk é fixada** em `config/version.psd1`, com SHA-256 e assinatura
   conferidos antes de executar o instalador. Ao subir a versão, troque `Version` **e**
   `Sha256` — hash desatualizado faz o instalador abortar, que é o comportamento certo.
-  `-Install` **não atualiza** um RustDesk já instalado, só avisa da divergência: é preciso
-  desinstalar antes, o que derruba a sessão remota. O CI
+  `-Install` **não atualiza** um RustDesk já instalado, só avisa da divergência. Para
+  atualizar, use o `.exe` oficial com `--update`, que mantém ID e senha (passo a passo no README);
+  não mande desinstalar. O CI
   avisa (`::warning`, sem falhar) quando o pin fica atrás da última estável; falha de rede
   ou rate limit na API do GitHub também só avisam. Não transforme esse passo em `exit 1`.
 - Testes: `.\tests\RustDeskToml.Tests.ps1` (usa arquivos temporários, não toca em

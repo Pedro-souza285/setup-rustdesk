@@ -436,9 +436,24 @@ a versão do pin: com `-Version` diferente e sem `-Sha256`, resta a assinatura, 
 Para subir de versão: escolha uma release **não** marcada como *prerelease* e troque
 `Version` e `Sha256`. Isso basta para máquinas novas. **`-Install` não atualiza um RustDesk já
 instalado**: ele só avisa que a versão difere do pin, e a verificação acusa `[FALHA]` até você
-alinhar. Na máquina que já tem o RustDesk, desinstale-o e rode `.\Setup.ps1 -Install` e
-`.\Setup.ps1 -Configure`, depois `.\Setup.ps1`, que também confere a senha. Faça isso sentado
-nela ou por outro acesso: a desinstalação derruba a sessão remota.
+alinhar. Na máquina que já tem o RustDesk, não é preciso desinstalar: o `.exe` oficial atualiza por
+cima e mantém ID, senha e configs. Em PowerShell **como Administrador**:
+
+```powershell
+$v   = '1.5.5'   # a mesma do pin
+$dir = "$env:ProgramFiles\setup-rustdesk"; New-Item -ItemType Directory $dir -Force | Out-Null
+$exe = "$dir\rustdesk-$v-x86_64.exe"
+Invoke-WebRequest "https://github.com/rustdesk/rustdesk/releases/download/$v/rustdesk-$v-x86_64.exe" -OutFile $exe
+Get-AuthenticodeSignature $exe | Format-List Status, SignerCertificate   # Valid e CN=Purslane
+Get-FileHash $exe                                                        # igual ao da página da release
+(Start-Process $exe '--update' -PassThru).WaitForExit()                  # só depois de conferir os dois
+Remove-Item $exe
+.\Setup.ps1 -Install -Configure -Test
+```
+
+O hash do `version.psd1` é o do `.msi`, não serve para o `.exe`. A atualização reinicia o serviço e
+derruba a sessão remota por alguns segundos; faça com outro acesso à mão. Se o RustDesk veio do
+`.msi`, a lista de aplicativos do Windows pode continuar mostrando a versão antiga: é só o rótulo.
 
 Você não precisa lembrar de olhar o pin: o CI
 consulta a última estável a cada execução e emite um **aviso** apontando para

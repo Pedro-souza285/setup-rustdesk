@@ -55,7 +55,7 @@ if ($paths.Installed) {
     $atual = Get-RustDeskVersion -Exe $paths.Exe
     if ($atual -and $pin.Version -ne 'latest' -and $atual -ne $pin.Version) {
         $log += "  AVISO: versao instalada ($atual) difere da fixada ($($pin.Version))."
-        $log += '  Para alinhar: desinstale o RustDesk e rode .\Setup.ps1 -Install de novo.'
+        $log += '  Para alinhar sem perder ID e senha: .exe oficial com --update (veja o README).'
         $log += '  Ou fixe a versao atual em config/version-custom.psd1.'
     } elseif ($atual) {
         $log += "  versao: $atual (bate com o pin)"
