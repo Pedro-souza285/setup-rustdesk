@@ -154,3 +154,5 @@ try {
 Write-Host ''
 Write-Host "=== $script:passou passou, $script:falhou falhou ===" -ForegroundColor $(if ($script:falhou) { 'Red' } else { 'Green' })
 if ($script:falhou) { exit 1 }
+# Explicito: sem isto sobra o codigo do ultimo bash, que num caso certo e 1.
+exit 0
