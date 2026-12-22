@@ -157,6 +157,25 @@ jobs:
       - name: Testes de macOS
         run: /bin/bash tests/macos/run.sh
 
+  # So a mao (Actions > CI > Run workflow): instala o RustDesk e o Herdr de
+  # verdade no runner, que e descartavel, e depois desfaz. Fora dos PRs porque
+  # depende da rede e dos servidores do RustDesk.
+  macos-real:
+    name: macOS instalacao real (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Instala, repete, religa e desfaz
+        run: /bin/bash tests/macos/real.sh
+
   shell:
     name: Scripts de shell
     runs-on: ubuntu-latest
