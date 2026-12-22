@@ -215,10 +215,8 @@ afetam quem edita este repo:
 
 `BACKLOG.md` lista o que ficou por validar. Leia antes de propor trabalho novo — em especial o
 item **13**: as mudanças de 2026-12-22 (pasta dos scripts de SYSTEM, watchdog, busca do
-executável, início do Herdr, gravação da senha, instalação do `.msi`, `-Configure`) **nunca rodaram
-no Windows**. Do item 1 resta só a **instalação do Herdr** numa máquina zerada: o `msiexec` do pin e
-a escrita da senha foram validados no Sandbox em 2026-12-11, que também fechou o item 2, mas os dois
-mudaram depois disso.
+executável, `.msi`, `-Configure`, senha) passaram no Sandbox, e o item lista o que só uma máquina
+real responde. Do item 1 resta só a **instalação do Herdr** numa máquina zerada.
 
 O item **0** é o suporte a notebook (energia, tampa, daemon, triggers). Em 2026-11-12 ele foi
 conferido num notebook S3 real — o `powercfg` gravando, o bloqueio do daemon em
@@ -227,7 +225,8 @@ aprovava. **Segue sem prova** o que exige tampa fechada, suspensão ou bateria d
 o trigger de rede; o item lista o passo a passo de cada um. Peça esses testes antes de
 construir por cima.
 
-O item **14** é o macOS: escrito e testado só com comandos falsos; a instalação real nunca rodou.
+O item **14** é o macOS: a instalação real passou nos runners do GitHub, Intel e Apple Silicon.
+Ninguém ainda conectou num Mac configurado por ele, nem testou tela de login ou tampa.
 
 Suporte a Linux: `docs/linux.md`. O Herdr está automatizado e validado; o RustDesk é
 documentação, não código.
@@ -250,7 +249,8 @@ Documentação em `docs/macos.md`. Ao mexer:
 - **Sem `comando | grep -q`**: com `pipefail` o SIGPIPE vira falso "não achou". Use `>/dev/null`.
 - **Permissão do macOS nunca vira `[PASS]`**: não há como conferir. Use `unknown`.
 - Testes: `/bin/bash tests/macos/run.sh`. Comando que altera o sistema tem que nascer falso em
-  `sandbox()`, no `lib.sh`.
+  `sandbox()`, no `lib.sh`. Ao mexer em instalação, serviço, energia ou `--undo`, dispare também o
+  `real.sh`, que instala de verdade: `gh workflow run ci.yml --ref <branch>`.
 
 ## Limites reais
 

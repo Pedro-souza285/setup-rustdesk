@@ -535,8 +535,8 @@ desabilitado, **sem as próprias recovery actions**, `stop-service = 'Y'` na con
 (que deixa o acesso remoto morto com todos os indicadores verdes), o serviço **sem IPv6**, ou o
 firewall **sem regra de entrada** (que manda toda sessão para o relay).
 
-Quatro cuidados, porque as duas tarefas rodam como SYSTEM (implementados em 2026-12-22, ainda
-**não testados no Windows** — item 13 do [BACKLOG](BACKLOG.md)):
+Quatro cuidados, porque as duas tarefas rodam como SYSTEM (o que falta testar está no item 13 do
+[BACKLOG](BACKLOG.md)):
 
 - **Scripts e logs ficam em `C:\Program Files\setup-rustdesk`**, onde só Administrador escreve,
   por herança da pasta. Até então ficavam em `C:\ProgramData\RustDesk`, que um usuário comum

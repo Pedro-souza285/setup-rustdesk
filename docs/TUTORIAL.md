@@ -205,8 +205,8 @@ nunca altera nada.
 | Outra `[FALHA]` qualquer | Confira a seção *Armadilhas conhecidas* do [`README.md`](../README.md); se não resolver, copie a saída inteira e abra uma *issue* no repositório. |
 
 > **Aviso honesto:** numa máquina Windows recém-formatada, a instalação do RustDesk e a
-> gravação da senha já foram testadas; a **instalação do Herdr** ainda não, e as mudanças de
-> 2026-12-22 nunca rodaram no Windows (itens 1 e 13 do [`BACKLOG.md`](../BACKLOG.md)). Se algo
+> gravação da senha já foram testadas; a **instalação do Herdr** ainda não (item 1 do
+> [`BACKLOG.md`](../BACKLOG.md)). Se algo
 > falhar, a saída do comando é informação valiosa — mande, conferindo antes que ela não traz o
 > seu ID nem a senha.
 

@@ -30,8 +30,8 @@ Sobra uma parte que só você pode fazer, porque o macOS não deixa nenhum scrip
 |---|---|
 | Lógica dos scripts | testes automáticos num Mac Intel, macOS 26.7, com raiz e comandos falsos |
 | `.dmg` do RustDesk 1.5.5, Intel e Apple Silicon | baixados; hash, assinatura e notarização conferidos |
-| Instalação real, conexão, tela bloqueada, tela de login, tampa | **nunca executados** |
-| Apple Silicon | nunca executado; só simulado |
+| Instalação real, segunda rodada, serviço religado e `--undo` | executados em runners do GitHub, Intel e Apple Silicon, macOS 26.7 |
+| Conexão de outro aparelho, tela bloqueada, tela de login, tampa | **nunca executados** |
 
 A lista do que falta provar está no item 14 do [BACKLOG](../BACKLOG.md).
 
@@ -168,3 +168,6 @@ Com uma sessão remota aberta ele se recusa a remover o RustDesk, antes de desfa
 
 Usam uma raiz falsa e comandos de sistema falsos: não tocam em instalação real nem pedem sudo. O CI
 os roda num runner Intel e num Apple Silicon.
+
+`tests/macos/real.sh` é o contrário: instala, confere e desfaz de verdade. Só aceita rodar no GitHub
+Actions, disparado à mão (Actions > CI > *Run workflow*).

@@ -614,26 +614,38 @@ do `LocalConfig` não valem nelas. As linhas antigas no `RustDesk.toml` são ino
 
 ---
 
-## 13. As mudanças de 2026-12-22 nunca rodaram no Windows
+## 13. O que falta provar das mudanças de 2026-12-22 no Windows
 
-Escrito em 2026-12-22. Saíram de uma revisão feita num Mac: o que não depende do Windows foi
-conferido em `pwsh` 7, e o `Power.Harness.ps1` não roda fora do Windows. Antes de confiar, rode o
-CI e depois isto numa máquina real, com outro acesso à mão:
+Escritas em 2026-12-22 num Mac. No mesmo dia rodaram no Windows Sandbox (Windows limpo, RustDesk
+1.5.5): o watchdog da versão anterior instalado antes, e depois o `-All` inteiro, que terminou com
+**0 falhas e 0 avisos**.
+
+**Provado no Sandbox:**
+
+- O watchdog migrou de `C:\ProgramData\RustDesk` para `C:\Program Files\setup-rustdesk`: a tarefa
+  aponta para a pasta nova, o script antigo sumiu, o log cresce lá e `Usuários` só tem leitura.
+- `stop-service = 'Y'` nas duas configs, sem sessão aberta: a verificação acusou as duas, o watchdog
+  corrigiu só a do serviço, religou o serviço e não tocou na do usuário.
+- `rustdesk.exe` solto no PATH é ignorado.
+- `.msi` do pin e de outra versão: sem hash, instala e avisa; com hash errado, aborta sem executar e
+  não deixa `download-…` para trás.
+- `-Configure` com o `RustDesk2.toml` preso por outro processo: falha **e** o serviço volta.
+- Código de saída `1` com falha e `0` sem.
+- Senha de teste com espaço, aspas e barra invertida: gravada, idêntica nos dois perfis.
+- `--update` do `.exe` oficial sobre um `.msi` 1.5.4: subiu para a 1.5.5 com o mesmo ID e o serviço
+  no ar. A lista de aplicativos seguiu mostrando 1.5.4.
+
+**Falta, numa máquina real:**
 
 | O quê | O que conferir |
 |---|---|
-| Scripts de SYSTEM e logs em `C:\Program Files\setup-rustdesk` | Rodar `-Watchdog` e `-Power` numa máquina que já tinha as tarefas: as duas apontam para a pasta nova, os logs crescem lá e os `.ps1` antigos somem de `C:\ProgramData\RustDesk`. `icacls` da pasta não pode dar escrita a `Usuários` |
-| Watchdog só na config do serviço | `stop-service = 'Y'` no `RustDesk2.toml` do usuário: a verificação acusa, o watchdog não toca no arquivo |
-| `stop-service = 'Y'` na config do serviço | Sem sessão aberta: a passada seguinte para o serviço, corrige, sobe, e a máquina volta a aceitar conexão. Com sessão aberta: adia e registra no log |
-| Busca do executável | Com o RustDesk instalado fora de `Program Files`, o setup o acha pelo serviço; um `rustdesk.exe` solto no PATH é ignorado |
-| Herdr no `-All` elevado | Máquina sem servidor no ar: ao fim do `-All`, um terminal **sem** elevação abre o `herdr` e conecta. O dono do processo não pode estar elevado |
+| Daemon de energia | Rodar `-Power` num notebook que já tinha a tarefa: ela aponta para a pasta nova e o `.ps1` antigo some |
+| `stop-service = 'Y'` com sessão aberta | O watchdog adia e registra no log, sem derrubar a sessão |
+| Busca do executável | Com o RustDesk instalado fora de `Program Files`, o setup o acha pelo serviço |
+| Herdr no `-All` elevado | Máquina sem servidor no ar: ao fim do `-All`, um terminal **sem** elevação abre o `herdr` e conecta. O Sandbox não serve: lá o UAC é desligado e todo processo sai elevado |
 | `Get-PowerDiagnostics.ps1` sem elevação | Grava em `diagnostics\` e não cria `C:\ProgramData\RustDesk` |
 | `default.psd1` sem `allow-logon-screen-password` | `Win+L`, desconectar e conectar do zero com a senha permanente. Pelo código nada muda |
-| Senha com espaço, aspas e barra invertida | `Set-RustDeskPassword.ps1` com uma senha **de teste** como `teste a"b\`, e conectar de outro aparelho com ela. Só a conexão prova: um escape errado gravaria outra senha com `Done!`, e a verificação só confere que existe senha. Depois, grave a definitiva |
-| `.msi` baixado em `Program Files\setup-rustdesk\download-<guid>` | Máquina sem RustDesk: `-Install` instala e a pasta `download-…` some. Ela só fica se o `msiexec` falhar |
-| `-Version` diferente do pin | Máquina sem RustDesk: sem `-Sha256`, instala e o log avisa que só a assinatura foi conferida; com `-Sha256` errado em `Install-RustDesk.ps1`, aborta sem executar |
-| `-Configure` com erro no meio | Com o `RustDesk2.toml` do usuário aberto em modo exclusivo por outro processo, o script falha **e** o serviço termina `Running` |
-| Código de saída do `Setup.ps1` | Com alguma `[FALHA]` na verificação, `powershell.exe -File .\Setup.ps1` devolve `1`; sem falha, `0` |
+| Senha com espaço, aspas e barra invertida | Conectar de outro aparelho com uma senha **de teste** como `teste a"b\`. Só a conexão prova que a senha gravada é a digitada. Depois, grave a definitiva |
 
 Dois pontos que vieram da mesma revisão e só uma máquina responde:
 
@@ -645,22 +657,25 @@ Dois pontos que vieram da mesma revisão e só uma máquina responde:
 
 ---
 
-## 14. O setup de macOS nunca rodou de verdade
+## 14. O setup de macOS nunca foi usado para conectar
 
-Escrito em 2026-12-22. Os testes usam raiz e comandos falsos; os `.dmg` foram baixados e conferidos,
-mas nada foi instalado. Faça a primeira rodada com acesso físico ao Mac:
+Escrito em 2026-12-22. No mesmo dia o `tests/macos/real.sh` rodou nos runners do GitHub (macOS 26.7,
+Intel e Apple Silicon), que são descartáveis: `--all` com senha, segunda rodada sem mudança de ID
+nem de senha, serviço descarregado e religado por `--install --configure`, e `--undo` com o repouso
+de volta ao valor anterior. Tudo passou, inclusive assinatura, notarização e o Herdr no ar pelo
+LaunchAgent. Para repetir: Actions > CI > *Run workflow*.
+
+**Falta**, porque runner não tem tampa, permissões concedidas nem outro aparelho. Faça a primeira
+rodada com acesso físico ao Mac:
 
 | O quê | O que conferir |
 |---|---|
-| `--all --password` num Mac sem RustDesk | Termina sem `[FALHA]`; a segunda rodada não muda nada |
 | Conexão de outro aparelho | Imagem, teclado, mouse e Terminal com a tela desbloqueada e depois bloqueada |
 | Logout e reinício | Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
 | Tampa fechada | Na tomada; na bateria com sessão; na bateria sem sessão (tem que dormir). O log é `/Library/Application Support/setup-rustdesk/lid-guard.log` |
-| "Parar serviço" na interface | A verificação acusa e `--install --configure` religa |
-| Herdr pelo LaunchAgent | Sobe no login; `herdr` abre e conecta; o alerta de acesso a Documentos aparece em nome de quem |
-| `--undo` | Serviços e plists somem, `pmset -g` volta ao que era |
+| "Parar serviço" na interface | A verificação acusa e `--install --configure` religa (no runner o serviço foi parado por `launchctl`, não pela interface) |
+| Herdr | Depois de um login de verdade, `herdr` abre e conecta; o alerta de acesso a Documentos aparece em nome de quem |
 | Mac gerenciado (MDM) | Se a política bloqueia os serviços ou as permissões |
-| Apple Silicon | Tudo acima: nada rodou nele |
 
 ---
 
