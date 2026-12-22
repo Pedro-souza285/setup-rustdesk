@@ -645,6 +645,25 @@ Dois pontos que vieram da mesma revisão e só uma máquina responde:
 
 ---
 
+## 14. O setup de macOS nunca rodou de verdade
+
+Escrito em 2026-12-22. Os testes usam raiz e comandos falsos; os `.dmg` foram baixados e conferidos,
+mas nada foi instalado. Faça a primeira rodada com acesso físico ao Mac:
+
+| O quê | O que conferir |
+|---|---|
+| `--all --password` num Mac sem RustDesk | Termina sem `[FALHA]`; a segunda rodada não muda nada |
+| Conexão de outro aparelho | Imagem, teclado, mouse e Terminal com a tela desbloqueada e depois bloqueada |
+| Logout e reinício | Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
+| Tampa fechada | Na tomada; na bateria com sessão; na bateria sem sessão (tem que dormir). O log é `/Library/Application Support/setup-rustdesk/lid-guard.log` |
+| "Parar serviço" na interface | A verificação acusa e `--install --configure` religa |
+| Herdr pelo LaunchAgent | Sobe no login; `herdr` abre e conecta; o alerta de acesso a Documentos aparece em nome de quem |
+| `--undo` | Serviços e plists somem, `pmset -g` volta ao que era |
+| Mac gerenciado (MDM) | Se a política bloqueia os serviços ou as permissões |
+| Apple Silicon | Tudo acima: nada rodou nele |
+
+---
+
 ## Ideias, não compromissos
 
 - **A verificação diária sem elevação termina com 5 `AVISO requer Administrador`.** É o

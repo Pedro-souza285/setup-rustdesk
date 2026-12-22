@@ -18,6 +18,8 @@ dois. Veja [O terminal dentro da sessão](#o-terminal-dentro-da-sessão-herdr).
 
 ## Início rápido
 
+> **É um Mac?** Veja [`docs/macos.md`](docs/macos.md). O resto deste README é sobre Windows.
+
 > **Nunca abriu o PowerShell?** Comece pelo [tutorial passo a passo](docs/TUTORIAL.md):
 > mesmo resultado, sem assumir Git, terminal ou linha de comando.
 
@@ -1268,13 +1270,25 @@ scripts/Test-RustDeskSetup.ps1  verificação (PASS/FALHA/AVISO, exit 1 se falha
 scripts/watchdog/               template do watchdog
 scripts/awake/                  template do daemon de energia
 scripts/linux/setup-herdr.sh    Herdr no Linux: instala, configura e autostart
-docs/                           tutorial, diagnóstico de rede e Linux
+scripts/macos/setup-macos.sh    macOS: instala, configura, verifica e desfaz
+config/macos/                   opções do macOS (copie para <nome>-custom.conf)
+docs/                           tutorial, diagnóstico de rede, macOS e Linux
 tests/RustDeskToml.Tests.ps1    testes de TOML, pin, WhatIf e regressões, sem instalação real
 tests/Test-Syntax.ps1           parser + ASCII em todos os scripts
 tests/Power.Harness.ps1         harness de execução, com powercfg stubado
-.github/workflows/ci.yml        roda os três a cada PR e push na main, mais o
-                                aviso de pin desatualizado
+tests/SetupHerdr.Tests.ps1      setup do Herdr no Linux, com systemd falso
+tests/macos/                    testes do macOS, com raiz e comandos falsos
+.github/workflows/ci.yml        roda todos a cada PR e push na main, mais
+                                shellcheck e o aviso de pin desatualizado
 ```
+
+---
+
+## macOS
+
+`./scripts/macos/setup-macos.sh --all --password` instala e configura RustDesk e Herdr em Macs Intel
+e Apple Silicon. O código é novo e **a instalação real ainda não foi executada**: veja o que está
+provado, os limites e como desfazer em [`docs/macos.md`](docs/macos.md).
 
 ---
 
@@ -1293,7 +1307,7 @@ GNOME 50 e KDE Plasma 6.8 não oferecem mais.
 
 ## Requisitos
 
-- Windows 10/11
+- Windows 10/11 (para macOS e Linux, veja as seções acima)
 - Windows PowerShell 5.1 (já vem no Windows) ou PowerShell 7+
 - Privilégios de Administrador para instalar e configurar o RustDesk (o passo do Herdr não
   eleva)

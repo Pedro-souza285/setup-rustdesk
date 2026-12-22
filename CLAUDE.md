@@ -226,8 +226,30 @@ aprovava. **Segue sem prova** o que exige tampa fechada, suspensão ou bateria d
 o trigger de rede; o item lista o passo a passo de cada um. Peça esses testes antes de
 construir por cima.
 
+O item **14** é o macOS: escrito e testado só com comandos falsos; a instalação real nunca rodou.
+
 Suporte a Linux: `docs/linux.md`. O Herdr está automatizado e validado; o RustDesk é
 documentação, não código.
+
+## macOS
+
+Um comando: `./scripts/macos/setup-macos.sh --all --password`. Sem parâmetros só verifica.
+Documentação em `docs/macos.md`. Ao mexer:
+
+- **Bash 3.2 e só o que vem no macOS.** Sem Homebrew, `jq`, `timeout` ou Command Line Tools.
+- **Root só por `root-helper.sh`**, com lista fechada de passos. Segredo vai pela entrada padrão,
+  nunca por argumento de `root_step`. Comando pelo nome, nunca por caminho absoluto: o `PATH` é
+  fixo, e é assim que os testes os trocam por falsos.
+- **Nunca execute `Contents/MacOS/service` com outro argumento** além de `--write-plists`, nem
+  `--help`: ele sobe o serviço.
+- **O CLI do RustDesk sai com 0 mesmo quando falha.** Confira pelo efeito, nos arquivos. Senha só
+  vale com `Done!`, e senha vazia **apaga** a que existe.
+- **`pmset disablesleep` nunca fica ligado sem o `lid-guard.sh`**: ele desliga até o repouso por
+  bateria baixa e por calor. Na dúvida o daemon solta.
+- **Sem `comando | grep -q`**: com `pipefail` o SIGPIPE vira falso "não achou". Use `>/dev/null`.
+- **Permissão do macOS nunca vira `[PASS]`**: não há como conferir. Use `unknown`.
+- Testes: `/bin/bash tests/macos/run.sh`. Comando que altera o sistema tem que nascer falso em
+  `sandbox()`, no `lib.sh`.
 
 ## Limites reais
 

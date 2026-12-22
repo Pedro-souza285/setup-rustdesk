@@ -51,6 +51,30 @@ jobs:
           ./tests/Power.Harness.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # As mesmas tres suites no Windows PowerShell 5.1: e nele que as tarefas
+      # agendadas rodam (watchdog e daemon) e o que vem no Windows. Encoding
+      # padrao, stderr de programa nativo e metodos do .NET diferem do 7.
+      - name: Checagem estatica (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          ./tests/Test-Syntax.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Testes da lib de TOML (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          ./tests/RustDeskToml.Tests.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Harness de energia (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          ./tests/Power.Harness.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Pin do RustDesk ainda e a ultima estavel?
         shell: pwsh
         env:
@@ -115,3 +139,40 @@ jobs:
             exit 1
           }
           Write-Host 'ok: nenhum .toml, .bak ou .log versionado'
+
+  macos:
+    name: macOS (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Tudo numa raiz falsa e com os comandos de sistema falsos: nao instala o
+      # RustDesk nem muda a energia do runner. Sempre com o bash 3.2 do macOS.
+      - name: Testes de macOS
+        run: /bin/bash tests/macos/run.sh
+
+  shell:
+    name: Scripts de shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: shellcheck
+        run: |
+          shellcheck -x -S warning -e SC1090,SC1091,SC2034 \
+            scripts/macos/*.sh scripts/macos/lib/*.sh scripts/linux/*.sh \
+            tests/macos/*.sh tests/macos/stub
+
+      - name: Testes do setup de Linux
+        shell: pwsh
+        run: |
+          ./tests/SetupHerdr.Tests.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
