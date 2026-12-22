@@ -4,9 +4,22 @@ Investigacao somente leitura realizada em 2026-10-18 sobre a maquina Windows de 
 
 Este documento inclui apenas pontos que podem ser verificados, testados ou corrigidos neste projeto. Nao e uma confirmacao de bug do RustDesk ou do Herdr. Nenhuma alteracao de codigo, servico, energia, senha ou configuracao operacional foi feita durante a investigacao.
 
+> **Registro histórico.** Retrato de 2026-10-18: números de linha, versões e saídas são daquele
+> commit. Não abra trabalho a partir daqui sem conferir a tabela; o que está em aberto mora no
+> [BACKLOG](BACKLOG.md).
+>
+> | Item | Situação em 2026-12-22 |
+> |---|---|
+> | 1. Versão diferente do pin | O pin subiu para 1.5.5. A divergência segue como aviso no `-Install` e `[FALHA]` na verificação, de propósito |
+> | 2. Falha no autostart do Herdr | **Corrigido**: `Install-Herdr.ps1` lança erro quando o registro ou a confirmação falha |
+> | 3. Espera fixa de 3 s | **Corrigido**: consulta repetida com prazo (`-StartupTimeoutSeconds`) |
+> | 4. Verificação sem elevação | Continua assim, por escolha: `[AVISO] requer Administrador` |
+> | 5. Portas efêmeras | A verificação aponta para o `Get-PowerDiagnostics.ps1`, que lista os maiores consumidores |
+> | 6. Caminhos sem instalação real | `msiexec`, senha e ordem do `-All` validados no Sandbox em 2026-12-11; falta a instalação do Herdr (item 1 do BACKLOG) |
+
 ## Escopo e evidencias
 
-- Repositorio: `C:\Users\Pedro\Documents\Claude\setup-rustdesk`
+- Repositorio: clone local na maquina de referencia
 - Commit observado: `c2b2837176b1d69e1a20c561b019f6385c772fa0`
 - RustDesk instalado: `C:\Program Files\RustDesk\RustDesk.exe`
 - Versao observada: `1.5.0+68`

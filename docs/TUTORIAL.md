@@ -108,20 +108,25 @@ powershell.exe -ExecutionPolicy Bypass -File .\Setup.ps1
 > internet por padrão. Ele vale **só para este comando** — não desliga a proteção do
 > sistema.
 
-**Resultado esperado:** uma lista de linhas começando com `[OK]`, `[FALHA]` ou
+**Resultado esperado:** uma lista de linhas começando com `[PASS]`, `[FALHA]` ou
 `[AVISO]`, e no fim um resumo do tipo `=== N falha(s), N aviso(s) ===`. Numa máquina que
 ainda não tem nada, **é normal quase tudo estar em `[FALHA]`** — é exatamente isso que o
 próximo passo vai resolver.
 
 ### 5. Rode o setup completo
 
-Agora o comando que faz o trabalho. Digite exatamente assim:
+Agora os comandos que fazem o trabalho. Digite exatamente assim, um de cada vez, apertando
+**Enter** depois de cada um:
 
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\Setup.ps1 -All -Password (Read-Host -AsSecureString 'senha')
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+.\Setup.ps1 -All -Password (Read-Host -AsSecureString 'senha')
 ```
 
-Ao apertar Enter, aparece `senha:` e o cursor fica parado.
+> O primeiro libera scripts **só nesta janela**; ao fechá-la, tudo volta ao normal. Não use
+> aqui a forma `powershell.exe … -File` do passo 4: ela não consegue repassar a senha.
+
+Depois do segundo, aparece `senha:` e o cursor fica parado.
 
 > **A senha não aparece na tela enquanto você digita.** Nem asteriscos, nem pontinhos —
 > nada. Isso é proposital, não é travamento. Digite a senha escolhida e aperte

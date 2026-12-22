@@ -97,9 +97,11 @@
 
     experimental = @{
         # Preserva o historico de tela dos panes entre restarts completos do
-        # servidor. Experimental e desligado por default; vale o risco aqui
-        # porque queda de conexao em rede alheia e o caso comum, nao a
-        # excecao.
+        # servidor. Experimental e desligado por default.
+        #
+        # ATENCAO: grava em disco (session-history.json, ao lado do
+        # session.json) o que aparece nos panes, inclusive senhas e tokens
+        # exibidos na tela. Para nao gravar: $false no herdr-custom.psd1.
         pane_history = $true
     }
 
