@@ -25,13 +25,17 @@ sleep_ac() { pmset -g custom | awk '/^AC Power/ {a = 1} a && $1 == "sleep" {prin
 hash_senha() { grep '^password' "$PREFS/RustDesk.toml" | shasum | cut -d ' ' -f 1; }
 
 fase "maquina: macOS $(sw_vers -productVersion) $(uname -m), console $(stat -f %Su /dev/console)"
+# O runner ja vem com 0, que e o valor do setup: sem isto o --undo nao provaria nada.
+sudo pmset -c sleep 7
 antes_sleep="$(sleep_ac)"
+igual 'preparo: repouso em 7 min' 7 "$antes_sleep"
 
 fase 'verificacao antes: nada instalado, tem que reprovar'
 setup >/dev/null; igual 'codigo 1 sem RustDesk' 1 $?
 
 fase '--all com senha'
 printf '%s\n' "$senha" | setup --all --password-stdin; ok '--all terminou com 0' $?
+igual 'repouso na tomada desligado' 0 "$(sleep_ac)"
 is 'app no lugar' test -d "$APP"
 is 'servico do sistema carregado' launchctl print system/com.carriez.RustDesk_service
 is 'servidor da sessao carregado' launchctl print "gui/$(id -u)/$AGENT"
