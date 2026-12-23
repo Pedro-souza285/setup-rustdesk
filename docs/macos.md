@@ -22,16 +22,20 @@ O último pergunta a senha permanente do RustDesk (sem eco, mínimo de 8 caracte
 passo que precisa, a senha de administrador do Mac. Rode **sem** `sudo` na frente.
 
 Sobra uma parte que só você pode fazer, porque o macOS não deixa nenhum script conceder:
-**Gravação de Tela** e **Acessibilidade** para o RustDesk. O script abre os dois painéis.
+**Gravação de Tela** e **Acessibilidade** para o RustDesk. O script abre os dois
+painéis, espera você ligar as chaves e religa o RustDesk para elas valerem.
 
 ## O que foi testado
 
-| Parte | Estado em 2026-12-22 |
+| Parte | Estado em 2026-12-23 |
 |---|---|
 | Lógica dos scripts | testes automáticos num Mac Intel, macOS 26.7, com raiz e comandos falsos |
 | `.dmg` do RustDesk 1.5.5, Intel e Apple Silicon | baixados; hash, assinatura e notarização conferidos |
 | Instalação real, segunda rodada, serviço religado e `--undo` | executados em runners do GitHub, Intel e Apple Silicon, macOS 26.7 |
-| Conexão de outro aparelho, tela bloqueada, tela de login, tampa | **nunca executados** |
+| Instalação num Mac de uso real (Intel, gerenciado por MDM) | executada: verificação sem `[FALHA]`, permissões aceitas |
+| Conexão de outro aparelho, com privacy mode | executada: sessão aberta e tela física apagada. Imagem, teclado e mouse, pelo relato de quem testou |
+| Tampa fechada na tomada, com sessão aberta | executada: a sessão seguiu e o Mac não dormiu |
+| Conectar com a tela **já bloqueada**, tela de login, reinício, tampa na bateria | **sem prova** |
 
 A lista do que falta provar está no item 14 do [BACKLOG](../BACKLOG.md).
 
@@ -48,7 +52,7 @@ A lista do que falta provar está no item 14 do [BACKLOG](../BACKLOG.md).
 | `--power` | repouso na tomada e tampa fechada | sim |
 | `--herdr` | instala o Herdr, cria a config se não existir e sobe o servidor no login | não |
 | `--privacy` | liga o privacy mode nas conexões que **partem** deste Mac | não |
-| `--permissions` | abre os painéis das permissões | não |
+| `--permissions` | abre os painéis das permissões, espera e religa o RustDesk | não |
 | `--network` | diagnóstico de rede, só leitura | não |
 | `--skip-herdr`, `--skip-power`, `--skip-privacy` | tiram o passo do `--all` | |
 | `--dry-run` | mostra o que faria | não |
@@ -153,6 +157,8 @@ Com uma sessão remota aberta ele se recusa a remover o RustDesk, antes de desfa
 | Sintoma | O que fazer |
 |---|---|
 | O outro lado conecta e vê tela preta ou só o papel de parede | Falta **Gravação de Tela** |
+| Funcionava e parou depois de mexer nas permissões | O macOS encerrou o RustDesk ao conceder, e ele não volta sozinho. Rode `--permissions` ou `launchctl kickstart -k gui/$(id -u)/com.carriez.RustDesk_server` |
+| A tela do próprio Mac fica preta durante a sessão | É o [privacy mode](../README.md#privacy-mode-ligado-por-padrão), pedido por quem conecta. Desligue na barra da sessão |
 | Vê a tela, mas mouse e teclado não respondem | Falta **Acessibilidade** |
 | `servico ausente` ou `stop-service=Y` | Alguém usou "Parar serviço" no RustDesk. `--install --configure` religa |
 | O serviço não sobe | Ajustes > Geral > Itens de Início: permita o RustDesk. Em Mac de empresa a política pode bloquear |

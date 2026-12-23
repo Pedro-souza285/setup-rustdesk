@@ -1302,8 +1302,8 @@ tests/macos/                    testes do macOS, com raiz e comandos falsos
 ## macOS
 
 `./scripts/macos/setup-macos.sh --all --password` instala e configura RustDesk e Herdr em Macs Intel
-e Apple Silicon. O código é novo e **a instalação real ainda não foi executada**: veja o que está
-provado, os limites e como desfazer em [`docs/macos.md`](docs/macos.md).
+e Apple Silicon. A instalação e a conexão remota já foram feitas de verdade num Mac Intel; veja o que
+ainda não está provado, os limites e como desfazer em [`docs/macos.md`](docs/macos.md).
 
 ---
 
