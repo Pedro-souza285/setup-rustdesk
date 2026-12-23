@@ -199,6 +199,9 @@ afetam quem edita este repo:
   `267009` só fica enquanto o último pedido de execução foi o que está rodando. A
   `RustDeskAwake` é `IgnoreNew`: um `Start` com o daemon vivo é recusado e regrava o campo com
   `2147946720` (`0x800710E0`), com a tarefa `Running`. Há caso no harness.
+- **Repetição pendurada no trigger de boot só começa no boot seguinte.** Reinstalar o watchdog
+  deixava a máquina sem passada periódica até reiniciar, sem erro (`NextRunTime` vazio). Ela fica
+  num trigger de horário (`-Once` com `-RepetitionInterval`); há teste nos dois arquivos.
 - **`Register-ScheduledTask -Force` não reinicia a instância viva**, e `Unregister` não a
   mata. Para trocar o código do daemon: `Stop-ScheduledTask`, esperar sair de `Running`, e só
   então registrar e iniciar (`Stop-AwakeDaemon`, em `Install-AwakeGuard.ps1`). Sem isso o

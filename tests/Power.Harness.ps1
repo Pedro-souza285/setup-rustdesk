@@ -537,21 +537,24 @@ It 'o trigger de rede vira XML de subscription valido' {
 It 'o cmdlet aceita boot + repeticao + evento no mesmo array' {
     # ponto de risco: misturar trigger de New-ScheduledTaskTrigger com instancia
     # CIM crua. New-ScheduledTask valida sem gravar no Agendador.
-    $tr = New-ScheduledTaskTrigger -AtStartup
-    $tr.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) `
-        -RepetitionInterval (New-TimeSpan -Minutes 10)).Repetition
+    $boot = New-ScheduledTaskTrigger -AtStartup
+    $rep  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) `
+        -RepetitionInterval (New-TimeSpan -Minutes 10)
     $tarefa = New-ScheduledTask `
         -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile') `
-        -Trigger @($tr, (New-RustDeskResumeTrigger -DelaySeconds 20), (New-RustDeskNetworkTrigger -DelaySeconds 30)) `
+        -Trigger @($boot, $rep, (New-RustDeskResumeTrigger -DelaySeconds 20), (New-RustDeskNetworkTrigger -DelaySeconds 30)) `
         -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -RunLevel Highest) `
         -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
-    Assert-Equal 3 @($tarefa.Triggers).Count 'a tarefa nao ficou com os tres triggers'
+    Assert-Equal 4 @($tarefa.Triggers).Count 'a tarefa nao ficou com os quatro triggers'
     $subs = @($tarefa.Triggers | ForEach-Object { $_.Subscription }) -join ' '
     Assert-True ($subs -match 'Power-Troubleshooter') 'perdeu o trigger de resume'
     Assert-True ($subs -match 'NetworkProfile') 'perdeu o trigger de rede'
     $classes = @($tarefa.Triggers | ForEach-Object { $_.CimClass.CimClassName })
     Assert-True ($classes -contains 'MSFT_TaskEventTrigger') 'perdeu o trigger de evento'
     Assert-True ($classes -contains 'MSFT_TaskBootTrigger')  'perdeu o trigger de boot'
+    $h = @($tarefa.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' })
+    Assert-Equal 'PT10M' $h[0].Repetition.Interval 'o trigger de horario nao repete'
+    Assert-True (-not $h[0].Repetition.Duration) 'a repeticao tem fim'
 }
 
 It 'a tarefa do daemon nasce sem limite de duracao' {
