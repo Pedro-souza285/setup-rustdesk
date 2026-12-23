@@ -676,13 +676,18 @@ FileVault):
 | Tampa fechada na tomada, com sessão | A sessão seguiu, `AppleClamshellState = Yes` e nenhuma entrada em repouso |
 | Terminal | `whoami` devolveu `pedro`, pelo relato. O log não mostra conexão do tipo Terminal: pode ter sido um terminal aberto dentro da tela remota |
 
+Depois disso o `--install` passou a gravar `KeepAlive=true` no LaunchAgent, para o `launchd` religar
+também na saída 0. **Só testado com comandos falsos.** O `real.sh` ganhou o caso, com e sem a janela
+aberta; falta rodá-lo e ver um logout de verdade. Se não funcionar, o plano B é um LaunchAgent
+próprio que só dá `kickstart`, sem `-k`, com o job carregado e parado.
+
 Quem testou deu o restante por aceito, mas sem execução registrada. Continua **sem prova**:
 
 | O quê | O que conferir |
 |---|---|
 | Conectar com a tela já bloqueada | `Ctrl+Cmd+Q`, encerrar a sessão, conectar de novo: imagem, teclado e Terminal |
 | Terminal do RustDesk | Conexão do tipo Terminal, com a tela desbloqueada e bloqueada |
-| Logout e reinício | Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
+| Logout e reinício | O `KeepAlive=true` não atrapalha o logout. Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
 | Tampa fechada na bateria | Com sessão fica acordado; sem sessão tem que dormir. O log é `/Library/Application Support/setup-rustdesk/lid-guard.log` |
 | "Parar serviço" na interface | A verificação acusa e `--install --configure` religa (no runner o serviço foi parado por `launchctl`, não pela interface) |
 | Herdr | Depois de um login de verdade, `herdr` abre e conecta; o alerta de acesso a Documentos aparece em nome de quem |

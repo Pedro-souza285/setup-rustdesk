@@ -71,7 +71,7 @@ arquivo `<nome>.conf` inteiro, então comece por uma cópia.
 | Quem atende a conexão | processo da sessão | LaunchAgent `com.carriez.RustDesk_server`, na sessão e na tela de login |
 | Config do usuário | `%APPDATA%\RustDesk\config` | `~/Library/Preferences/com.carriez.RustDesk` |
 | Config do serviço | perfil do `LocalService` | `/var/root/Library/Preferences/com.carriez.RustDesk` |
-| Watchdog | tarefa agendada | não há: o `launchd` já religa o que cai |
+| Watchdog | tarefa agendada | o próprio `launchd`: o `--install` o ajusta para religar também quando o RustDesk sai sem erro |
 | Servidor do Herdr | tarefa `HerdrServer` | LaunchAgent `com.setup-rustdesk.herdr` |
 | Tampa fechada | plano de energia + daemon | LaunchDaemon `com.setup-rustdesk.lid-guard` |
 
@@ -103,6 +103,42 @@ sincronia.
   desligar, `enable-audio=N`, ou negue o Microfone ao RustDesk.
 - **Senha na lista de processos.** O RustDesk só a aceita como argumento, então ela aparece no `ps`
   por um instante. O script nunca a grava em arquivo nem em log.
+
+## O servidor sempre no ar
+
+O RustDesk instala o serviço da sessão para voltar só depois de uma falha. Ao conceder a Gravação de
+Tela, o macOS o encerra **sem** erro, e o Mac fica inacessível. O `--install` troca essa regra
+(`KeepAlive`) para o macOS religá-lo sempre, sem processo extra nem custo de bateria.
+
+- "Parar serviço" no RustDesk continua valendo: nada o desfaz sozinho.
+- "Iniciar serviço" e a atualização pelo RustDesk gravam a regra antiga de volta. A verificação avisa,
+  e `--install` corrige.
+- Troca de rede e volta do repouso não precisam disso: o RustDesk se registra de novo sozinho.
+
+Isso foi testado só com comandos falsos; falta o teste numa instalação real.
+
+## Conexão mais rápida
+
+Pelo ID, a abertura depende do servidor público. Em 2026-12-23, perto de metade das conexões novas à
+porta 21116 dele passou de 1 segundo, e a porta vizinha, na mesma máquina, nenhuma. Não há ajuste
+deste lado para isso.
+
+Na mesma rede, digite o IP do Mac no lugar do ID: o servidor sai do caminho. No lugar do IP pode
+valer `<nome>.local:21118`, com a porta, que não muda quando o roteador troca o IP. O nome sai de
+`scutil --get LocalHostName`. Isso não foi testado, e nem todo aparelho resolve `.local`. O cartão da
+lista de descobertos conecta pelo ID, então não encurta nada.
+
+**Por IP ou nome, a sessão vai sem cifra** e sem conferir a identidade do Mac, inclusive o que você
+digita no Terminal. Use só em rede de confiança; fora dela, conecte pelo ID.
+
+Durante a sessão, quem escolhe é o aparelho que conecta:
+
+- **Codec: deixe em Automático.** No Mac só o H.265 usa a placa de vídeo. Forçar VP8, VP9 ou AV1 faz o
+  Mac codificar pelo processador.
+- **Boa qualidade de imagem** quase dobra a taxa: de 3,1 para 5,6 Mbps em 2560x1600, pela conta do
+  código. Vale na rede local; pela internet, pesa.
+- Mais de 30 quadros por segundo só em *Personalizada* e com conexão direta.
+- Tirar o papel de parede durante a sessão não existe no macOS.
 
 ## Tampa fechada
 
@@ -157,8 +193,11 @@ Com uma sessão remota aberta ele se recusa a remover o RustDesk, antes de desfa
 | Sintoma | O que fazer |
 |---|---|
 | O outro lado conecta e vê tela preta ou só o papel de parede | Falta **Gravação de Tela** |
-| Funcionava e parou depois de mexer nas permissões | O macOS encerrou o RustDesk ao conceder, e ele não volta sozinho. Rode `--permissions` ou `launchctl kickstart -k gui/$(id -u)/com.carriez.RustDesk_server` |
+| Funcionava e parou depois de mexer nas permissões | O macOS encerra o RustDesk ao conceder. Rode `--install`, que o faz voltar sozinho, e `--permissions` ou `launchctl kickstart -k gui/$(id -u)/com.carriez.RustDesk_server` |
 | A tela do próprio Mac fica preta durante a sessão | É o [privacy mode](../README.md#privacy-mode-ligado-por-padrão), pedido por quem conecta. Desligue na barra da sessão |
+| Conecta, mas para na caixa de senha a cada vez | Marque *Lembrar senha* no aparelho que conecta. Só em aparelho seu e com bloqueio de tela: quem o tiver desbloqueado entra no Mac, Terminal incluído |
+| Pelo ID, abre rápido numa hora e devagar em outra | Rode `--network`. Se o servidor público estiver lento, veja [Conexão mais rápida](#conexão-mais-rápida) |
+| `encode fail ... times: 1` no log | Normal no início do vídeo: custa cerca de um quadro |
 | Vê a tela, mas mouse e teclado não respondem | Falta **Acessibilidade** |
 | `servico ausente` ou `stop-service=Y` | Alguém usou "Parar serviço" no RustDesk. `--install --configure` religa |
 | O serviço não sobe | Ajustes > Geral > Itens de Início: permita o RustDesk. Em Mac de empresa a política pode bloquear |

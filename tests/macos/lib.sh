@@ -24,6 +24,8 @@ sandbox() {
   for c in launchctl pmset hdiutil diskutil open osascript socketfilterfw tccutil curl herdr \
            killall pkill caffeinate networksetup spctl codesign chown shutdown ps; do stub "$c" ':'; done
   # O ps tambem: o de verdade mostraria o RustDesk da maquina, ou o de outro teste.
+  # Os sockets da raiz falsa pertencem ao processo 77, o pid dos launchctl falsos.
+  stub lsof 'for s in "$SRD_ROOT"/tmp/RustDesk-*/ipc*; do [ ! -e "$s" ] || echo "RustDesk 77 u 8u unix 0x0 0t0 $s"; done'
   # sudo falso: executa o resto da linha como o proprio usuario, na raiz falsa.
   stub sudo 'while [ "${1:-}" = -n ] || [ "${1:-}" = -v ]; do shift; done; [ $# -eq 0 ] || exec "$@"'
 }

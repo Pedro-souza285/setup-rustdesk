@@ -46,6 +46,14 @@ t_servidor_proprio() {
   load; toml_set "$USER_PREFS/RustDesk2.toml" options custom-rendezvous-server "'meu.exemplo.net:21116'"
   local o; o="$(do_network)"; called 'meu.exemplo.net A'; hasnt exemplo "$o"; has 'servidor proprio: responde' "$o"
   not_called rs-ny
+  stub nc '[ "$3" = 3 ]'; o="$(do_network)"; has '[AVISO] servidor proprio: 5 de 5' "$o"; hasnt exemplo "$o"
+}
+t_lenta() {
+  # Uma lenta em cinco e normal; duas ja explicam a abertura que oscila.
+  load; stub nc '[ "$3" = 3 ] || [ "$(grep -c "^nc -z -G 1" "$CALLS")" -gt 1 ]'; do_network > "$T_DIR/o"; eq 0 "$SRD_WARN" "$(cat "$T_DIR/o")"
+  : > "$CALLS"; stub nc '[ "$3" = 3 ] || [ "$(grep -c "^nc -z -G 1" "$CALLS")" -gt 2 ]'; has '[AVISO] servidor publico do RustDesk: 2 de 5' "$(do_network)"
+  # Cortada no meio da medida: o servidor respondeu, e isso basta.
+  stub nc '[ "$3" = 3 ] || exec /bin/sleep 60'; stub sleep '[ "$1" != 20 ] || exec /bin/sleep 1'; do_network > "$T_DIR/o"; has 'responde na TCP' "$(cat "$T_DIR/o")"
 }
 t_host_do_fonte() {
   # O nome vem de RENDEZVOUS_SERVERS; o Windows testa o mesmo.
@@ -84,7 +92,7 @@ t_portas() {
 }
 t_prazo() {
   # Sonda presa: o relatorio sai no prazo e nao chuta o resultado.
-  load; stub nc 'exec /bin/sleep 60'; stub sleep '[ "$1" = 12 ] && exec /bin/sleep 1'
+  load; stub nc 'exec /bin/sleep 60'; stub sleep '[ "$1" = 20 ] && exec /bin/sleep 1'
   SECONDS=0; do_network > "$T_DIR/o"; [ "$SECONDS" -lt 8 ]; has 'sem resposta no prazo' "$(cat "$T_DIR/o")"
 }
 it 'rede boa: mede tudo e nao mostra SSID nem IP' t_boa
@@ -98,6 +106,7 @@ it 'portas: exige LISTEN na porta exata' t_portas
 t_nova_tentativa() {
   load; stub nc '[ "$(grep -c "^nc " "$CALLS")" -ge 3 ]'; has 'responde na TCP' "$(do_network)"
 }
+it 'conexoes lentas ao servidor viram aviso, nao falha' t_lenta
 it 'uma conexao perdida nao reprova o servidor' t_nova_tentativa
 it 'sonda presa nao segura o relatorio' t_prazo
 finish

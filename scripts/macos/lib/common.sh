@@ -188,6 +188,16 @@ app_version() { plutil -extract CFBundleShortVersionString raw -o - "$APP/Conten
 # o comando morre de SIGPIPE e o pipefail transforma um achado em 'nao achou'.
 # job_running <dominio/label>: launchctl print funciona sem root, inclusive em system/.
 job_running() { launchctl print "$1" 2>/dev/null | grep -E '^[[:space:]]*state = running[[:space:]]*$' >/dev/null; }
+# job_serving <dominio/label> <socket>: rodando E com o socket aberto pelo proprio
+# processo. O arquivo sozinho nao prova nada: ele fica quando o servidor morre, e
+# a janela do RustDesk pode estar atendendo no lugar dele.
+job_serving() {
+  local pid
+  job_running "$1" || return 1
+  pid="$(launchctl print "$1" 2>/dev/null | awk '$1 == "pid" && $2 == "=" && !f { print $3; f = 1 }')"
+  [ -n "$pid" ] || return 1
+  { lsof -nP -a -p "$pid" -U 2>/dev/null || true; } | awk -v s="$2" '$NF == s { f = 1 } END { exit !f }'
+}
 # Sessao remota aberta: o RustDesk segura esta assertion enquanto ha conexao
 # autenticada, de qualquer tipo (src/server/connection.rs, start_wakelock_thread).
 session_active() {

@@ -27,7 +27,7 @@ responde() {
 }
 servidor() {   # LaunchAgent carregado; $1 = estado depois do kickstart
   echo "${2:-not running}" > "$T_DIR/estado"; stub sleep ':'
-  stub launchctl "case \"\$1\" in print) printf '\tstate = %s\n' \"\$(cat '$T_DIR/estado')\" ;; kickstart) echo '$1' > '$T_DIR/estado' ;; esac"
+  stub launchctl "case \"\$1\" in print) printf '\tstate = %s\n\tpid = 77\n' \"\$(cat '$T_DIR/estado')\" ;; kickstart) echo '$1' > '$T_DIR/estado' ;; esac"
   mkdir -p "$SRD_ROOT/tmp/RustDesk-$(id -u)"; : > "$SRD_ROOT/tmp/RustDesk-$(id -u)/ipc"
 }
 KS="launchctl kickstart -k gui/$(id -u)/com.carriez.RustDesk_server"
@@ -37,6 +37,11 @@ t_religa() {
   [ "$(grep -n Privacy_Accessibility "$CALLS" | cut -d: -f1)" -lt "$(grep -n kickstart "$CALLS" | cut -d: -f1)" ]
 }
 t_nao_volta() { local rc=0 out; servidor 'not running'; out="$(responde '\r')" || rc=$?; eq 1 "$rc"; has 'nao voltou' "$out"; hasnt 'RustDesk religado' "$out"; }
+t_socket_velho() {
+  # O arquivo do socket sobrevive ao servidor: rodando sem ele aberto nao basta.
+  local rc=0 out; servidor running; stub lsof 'echo "RustDesk 77 u 8u unix 0x0 0t0 /tmp/outro/ipc"'
+  out="$(responde '\r')" || rc=$?; eq 1 "$rc"; has 'nao voltou' "$out"
+}
 t_pula() { local out; servidor running; out="$(responde 'p\r')"; not_called 'launchctl kickstart'; has 'Depois de conceder' "$out"; }
 t_sessao() {
   local out; servidor running running; stub pmset 'echo "   pid 77(RustDesk): [0x1] 00:01:00 PreventUserIdleSystemSleep named: x"'
@@ -63,6 +68,7 @@ it 'por SSH ou sem sessao na tela, so imprime' t_sem_tela
 it 'simulacao nao abre janela' t_dry
 it 'espera as permissoes e religa o servidor' t_religa
 it 'acusa se o servidor nao voltar' t_nao_volta
+it 'socket sem dono nao passa por servidor no ar' t_socket_velho
 it 'pular nao religa e mostra o comando' t_pula
 it 'com sessao remota aberta nao religa' t_sessao
 it 'servico nao carregado aponta o --install' t_nao_carregado

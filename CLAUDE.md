@@ -251,9 +251,12 @@ Documentação em `docs/macos.md`. Ao mexer:
 - **`pmset disablesleep` nunca fica ligado sem o `lid-guard.sh`**: ele desliga até o repouso por
   bateria baixa e por calor. Na dúvida o daemon solta.
 - **Sem `comando | grep -q`**: com `pipefail` o SIGPIPE vira falso "não achou". Use `>/dev/null`.
-- **Conceder permissão derruba o servidor do RustDesk.** O macOS o encerra com código 0 e o
-  `KeepAlive` só religa em falha; a janela aberta disfarça, porque atende no lugar dele. Por isso
-  `--permissions` espera e dá o `kickstart -k`.
+- **Conceder permissão derruba o servidor do RustDesk.** O macOS o encerra com código 0, e o
+  `KeepAlive` do plist oficial só religa em falha. O `--install` o troca por `true`; não tire. O
+  "Iniciar serviço" do RustDesk regrava o original, e a verificação avisa. O `kickstart -k` do
+  `--permissions` continua preciso: processo antigo não enxerga a permissão nova.
+- **O arquivo do socket não prova servidor no ar**: ele sobrevive ao processo, e a janela pode estar
+  atendendo. Use `job_serving`, que confere o dono.
 - **Permissão do macOS nunca vira `[PASS]`**: não há como conferir. Use `unknown`.
 - Testes: `/bin/bash tests/macos/run.sh`. Comando que altera o sistema tem que nascer falso em
   `sandbox()`, no `lib.sh`. Ao mexer em instalação, serviço, energia ou `--undo`, dispare também o

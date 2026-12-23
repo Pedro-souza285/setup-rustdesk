@@ -25,6 +25,17 @@ rd_protected() {
   out="$(find "$@" ! -type l \( ! -user root -o -perm +022 \) 2>/dev/null)" || return 1
   [ -z "$out" ]
 }
+# O plist oficial so religa o RustDesk da sessao em falha, e o macOS o encerra com
+# codigo 0 ao conceder permissoes. Com KeepAlive=true o launchd religa sempre.
+# 'Parar servico' continua valendo: ele apaga o plist e remove o job.
+rd_keepalive() { [ "$(plutil -extract KeepAlive raw -o - "$AGENT_PLIST" 2>/dev/null)" = true ]; }
+# rd_job_keepalive <uid>: o mesmo no job carregado, que pode ser anterior ao
+# plist. 0 = sim, 1 = nao, 2 = o launchctl nao informou.
+rd_job_keepalive() {
+  case "$(launchctl print "gui/$1/$AGENT_LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*properties = //p')" in
+    '') return 2 ;; *keepalive*) return 0 ;; *) return 1 ;; esac
+}
+rd_job_old() { local rc=0; rd_job_keepalive "$1" || rc=$?; [ "$rc" = 1 ]; }
 rd_plists_present() { [ -f "$DAEMON_PLIST" ] && [ -f "$AGENT_PLIST" ]; }
 
 # Nunca trocar nem apagar um RustDesk.app que nao seja o RustDesk.
@@ -38,8 +49,8 @@ rd_check_existing() {
 # rd_healthy <uid do console ou vazio>
 rd_healthy() {
   rd_plists_present && rd_protected "$APP" "$DAEMON_PLIST" "$AGENT_PLIST" &&
-    job_running "system/$DAEMON_LABEL" &&
-    { [ -z "$1" ] || job_running "gui/$1/$AGENT_LABEL"; }
+    rd_keepalive && job_running "system/$DAEMON_LABEL" &&
+    { [ -z "$1" ] || { job_running "gui/$1/$AGENT_LABEL" && ! rd_job_old "$1"; }; }
 }
 
 do_install() {
@@ -86,6 +97,14 @@ do_install() {
   fi
 }
 
+verify_keepalive() {
+  local rc=0; rd_job_keepalive "$1" || rc=$?
+  if ! rd_keepalive || [ "$rc" = 1 ]; then
+    warn 'se o RustDesk da sessao for encerrado, o macOS nao o religa: rode --install, sem sessao remota aberta'
+  elif [ "$rc" = 2 ]; then unknown 'religar sozinho: o launchctl nao informou'
+  else pass 'launchd configurado para religar o RustDesk da sessao se ele for encerrado'; fi
+}
+
 verify_install() {
   local version installed uid
   version="$(rd_pin version)"; uid="$(console_uid)"
@@ -113,7 +132,9 @@ verify_install() {
       else fail 'servico do sistema parado: rode --install e veja Ajustes > Geral > Itens de Inicio'; fi
 
       if [ -z "$uid" ]; then unknown 'RustDesk da sessao: ninguem no console'
-      elif job_running "gui/$uid/$AGENT_LABEL"; then pass 'RustDesk da sessao rodando'
+      elif job_running "gui/$uid/$AGENT_LABEL"; then
+        pass 'RustDesk da sessao rodando'
+        verify_keepalive "$uid"
       else fail 'RustDesk da sessao parado: rode --install e veja Ajustes > Geral > Itens de Inicio'; fi
       unknown 'subida na tela de login e depois de reiniciar: so um teste real mostra'
     fi
@@ -159,7 +180,7 @@ undo_install() {
     dry || log 'RustDesk e servico removidos'
     log "permissoes do macOS continuam na lista; para tira-las: tccutil reset All $(rd_pin bundle_id)"
   else
-    if [ -e "$APP" ]; then log 'este script nao instalou o RustDesk que esta aqui: app, servico e configs ficam como estao'
+    if [ -e "$APP" ]; then log 'este script nao instalou o RustDesk que esta aqui: app e configs ficam; o servico volta ao ajuste original no proximo login'
     else log "nenhum RustDesk instalado por este script"; fi
     if [ -d "$SUPPORT_DIR" ]; then root_step uninstall; fi
   fi

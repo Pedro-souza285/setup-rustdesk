@@ -50,6 +50,25 @@ is 'tem ID' test -n "$id1"
 igual 'mesmo ID' "$id1" "$("$APP/Contents/MacOS/RustDesk" --get-id 2>/dev/null)"
 igual 'mesma senha' "$h1" "$(hash_senha)"
 
+pid_agente() { launchctl print "gui/$(id -u)/$AGENT" 2>/dev/null | awk '$1 == "pid" && !f { print $3; f = 1 }'; }
+# Pede ao servidor para sair, como o macOS faz ao conceder uma permissao.
+encerra_e_volta() {
+  local p1 p2='' i
+  p1="$(pid_agente)"; is "$1: servidor no ar antes" test -n "$p1"
+  osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier(${p1:-0}).terminate"
+  for i in {1..25}; do sleep 1; p2="$(pid_agente)"; [ -z "$p2" ] || [ "$p2" = "$p1" ] || break; done
+  echo "        $i s;$(launchctl print "gui/$(id -u)/$AGENT" | grep 'last exit code')"
+  is "$1: processo novo no lugar" bash -c '[ -n "$2" ] && [ "$1" != "$2" ]' _ "$p1" "$p2"
+  # Sem codigo 0 o plist oficial tambem religaria, e o caso nao provaria nada.
+  is "$1: saiu com codigo 0" bash -c 'launchctl print "$1" | grep -E "last exit code = 0( |$)"' _ "gui/$(id -u)/$AGENT"
+}
+fase 'servidor encerrado com codigo 0: o launchd religa'
+is 'job carregado com keepalive' bash -c 'launchctl print "$1" | grep -E "properties = .*keepalive"' _ "gui/$(id -u)/$AGENT"
+encerra_e_volta 'sem janela'
+open -a "$APP"; sleep 8
+encerra_e_volta 'com a janela aberta'
+sleep 5; setup > /dev/null; ok 'verificacao boa depois disso' $?
+
 fase 'servico descarregado: a verificacao acusa e o --install religa'
 sudo launchctl bootout system/com.carriez.RustDesk_service; launchctl bootout "gui/$(id -u)/$AGENT"; sleep 3
 setup >/dev/null; igual 'acusou o servico parado' 1 $?

@@ -54,7 +54,7 @@ EOF
 cfg_agent_ready() {
   local i
   for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    if job_running "gui/$1/$AGENT_LABEL" && [ -e "$SRD_ROOT/tmp/RustDesk-$1/ipc" ]; then return 0; fi
+    if job_serving "gui/$1/$AGENT_LABEL" "$SRD_ROOT/tmp/RustDesk-$1/ipc"; then return 0; fi
     sleep 1
   done
   return 1

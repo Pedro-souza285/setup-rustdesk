@@ -6,9 +6,9 @@
 perm_open() { run open "x-apple.systempreferences:com.apple.preference.security?$1" || warn 'nao consegui abrir o painel: siga o caminho acima'; }
 
 # perm_restart: religa o RustDesk da sessao. Ao conceder a Gravacao de Tela o
-# macOS oferece 'Encerrar e Reabrir': o --server sai com 0, o launchd nao o
-# religa (KeepAlive so em falha), e resta a janela, que ao fechar deixa o Mac
-# inacessivel. Mesmo sem isso, o processo antigo nao enxerga a permissao nova.
+# macOS oferece 'Encerrar e Reabrir': o --server sai com 0 e, no plist oficial, o
+# launchd nao o religa. O --install corrige isso (rd_keepalive), mas um servidor
+# que nao foi encerrado continua sem enxergar a permissao nova.
 perm_restart() {
   local job; job="gui/$(id -u)/$AGENT_LABEL"
   if ! launchctl print "$job" >/dev/null 2>&1; then

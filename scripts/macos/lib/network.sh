@@ -12,7 +12,7 @@ net_is_tunnel() { case "$1" in utun*|ppp*|ipsec*|tun*|tap*|wg*) return 0 ;; esac
 net_probe_ping() { LC_ALL=C ping -n -c 10 -i 0.2 -W 1000 -t 6 "$1" 2>/dev/null; }
 # DNS e TCP em sequencia: o nc recebe o IP, porque a resolucao dele nao tem prazo.
 net_probe_server() {
-  local ip="$1" out
+  local ip="$1" out lentas=0
   case "$1" in
     *[!0-9.]*)
       out="$(LC_ALL=C dig +tries=2 +time=2 "$1" A 2>/dev/null || true)"
@@ -22,7 +22,14 @@ net_probe_server() {
   esac
   # Uma tentativa so reprovava servidor bom: o publico as vezes ignora uma conexao.
   for _ in 1 2 3; do
-    if nc -z -G 3 "$ip" "$2" >/dev/null 2>&1; then echo tcp=ok; return 0; fi
+    if nc -z -G 3 "$ip" "$2" >/dev/null 2>&1; then
+      echo tcp=ok # ja sai aqui: o corte por prazo nao vira falha
+      for _ in 1 2 3 4 5; do
+        nc -z -G 1 "$ip" "$2" >/dev/null 2>&1 || lentas=$((lentas + 1))
+        sleep 0.3
+      done
+      echo "lentas=$lentas"; return 0
+    fi
   done
   echo tcp=falha
 }
@@ -96,7 +103,10 @@ net_report_ports() {
   else log 'acesso direto por IP: desligado na config'; fi
   if netstat -an -p udp 2>/dev/null | awk '$4 ~ /[.]21119$/ { f = 1 } END { exit !f }'; then
     pass 'descoberta na rede local: escutando na UDP 21119'
-  else warn 'descoberta na rede local: nada escuta na UDP 21119'; fi
+  else
+    warn 'descoberta na rede local: nada escuta na UDP 21119. So afeta a lista de descobertos. Para voltar, sem sessao aberta:'
+    log "  launchctl kickstart -k gui/$(id -u)/$AGENT_LABEL"
+  fi
 }
 
 do_network() {
@@ -114,7 +124,7 @@ do_network() {
   net_probe_server "${srv%%:*}" 21116 > "$dir/srv" 2>/dev/null & pids="$pids $!"
   if [ -n "$gw" ]; then net_probe_ping "$gw" > "$dir/gw" & pids="$pids $!"; fi
   # shellcheck disable=SC2086
-  net_wait 12 $pids
+  net_wait 20 $pids
   # Por ultimo: ler o Wi-Fi varre os canais e pioraria as outras medidas.
   net_probe_wifi > "$dir/wifi" & net_wait 7 $!
 
@@ -143,7 +153,11 @@ do_network() {
     *) if [ "$p" -ge 300 ]; then warn "DNS do $rotulo: lento, $p ms"; else pass "DNS do $rotulo: $p ms"; fi ;;
   esac
   case "$(net_get "$dir/srv" tcp)" in
-    ok) pass "$rotulo: responde na TCP 21116" ;;
+    ok)
+      p="$(net_get "$dir/srv" lentas)"
+      if [ "${p:-0}" -ge 2 ]; then
+        warn "$rotulo: $p de 5 conexoes passaram de 1 s. Abrir pelo ID vai oscilar, e nao e defeito deste Mac; na mesma rede, conecte pelo IP"
+      else pass "$rotulo: responde na TCP 21116"; fi ;;
     falha) fail "$rotulo: nao responde na TCP 21116 (saida bloqueada ou servidor fora)" ;;
     *) [ "$p" = falha ] || unknown "$rotulo: sem resposta no prazo" ;;
   esac
