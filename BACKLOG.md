@@ -674,11 +674,12 @@ FileVault):
 | Conceder as permissões | O `--server` saiu com código 0 e o `launchd` não o religou; só a janela atendia. **Corrigido**: `--permissions` espera e religa. A correção foi testada só com comandos falsos |
 | Conexão de outro aparelho | Sessão aberta e privacy mode ligado, no log. Imagem, teclado e mouse pelo relato de quem testou |
 | Tampa fechada na tomada, com sessão | A sessão seguiu, `AppleClamshellState = Yes` e nenhuma entrada em repouso |
-| Terminal | `whoami` devolveu `pedro`, pelo relato. O log não mostra conexão do tipo Terminal: pode ter sido um terminal aberto dentro da tela remota |
+| Terminal | `whoami` devolveu o usuário da sessão, pelo relato. O log não mostra conexão do tipo Terminal: pode ter sido um terminal aberto dentro da tela remota |
 
 Depois disso o `--install` passou a gravar `KeepAlive=true` no LaunchAgent, para o `launchd` religar
-também na saída 0. **Só testado com comandos falsos.** O `real.sh` ganhou o caso, com e sem a janela
-aberta; falta rodá-lo e ver um logout de verdade. Se não funcionar, o plano B é um LaunchAgent
+também na saída 0. **Provado em 2026-12-23** pelo `real.sh` nos runners Intel e Apple Silicon: servidor
+encerrado com código 0 volta em 1 segundo, com e sem a janela aberta. Falta ver isso ao conceder a
+permissão num Mac de uso real, e um logout de verdade. Se algum falhar, o plano B é um LaunchAgent
 próprio que só dá `kickstart`, sem `-k`, com o job carregado e parado.
 
 Quem testou deu o restante por aceito, mas sem execução registrada. Continua **sem prova**:

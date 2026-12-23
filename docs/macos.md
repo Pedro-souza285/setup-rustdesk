@@ -115,7 +115,8 @@ Tela, o macOS o encerra **sem** erro, e o Mac fica inacessível. O `--install` t
   e `--install` corrige.
 - Troca de rede e volta do repouso não precisam disso: o RustDesk se registra de novo sozinho.
 
-Isso foi testado só com comandos falsos; falta o teste numa instalação real.
+Testado numa instalação real, em runners Intel e Apple Silicon: encerrado sem erro, ele volta em 1
+segundo. Falta ver um logout e a concessão da permissão num Mac de uso real.
 
 ## Conexão mais rápida
 
