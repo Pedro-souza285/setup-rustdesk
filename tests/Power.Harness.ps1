@@ -684,16 +684,21 @@ function Invoke-AwakeGuardFalso {
     }
     function Start-Sleep { }
 
-    # ProgramData falso: o script do daemon e gravado na copia, nao na maquina.
-    $pdAntes = $env:ProgramData
-    $env:ProgramData = Join-Path $global:sb 'programdata'
+    # Program Files e ProgramData falsos: o script do daemon e gravado na copia,
+    # nao na maquina. A copia antiga em ProgramData simula quem vem de antes.
+    $pdAntes = $env:ProgramData; $pfAntes = $env:ProgramFiles
+    $env:ProgramData  = Join-Path $global:sb 'programdata'
+    $env:ProgramFiles = Join-Path $global:sb 'programfiles'
     New-Item -ItemType Directory -Path (Join-Path $env:ProgramData 'RustDesk') -Force | Out-Null
+    Set-Content -LiteralPath $global:awakeLegado -Value 'antigo' -Encoding ASCII
     try {
         return (& "$global:sb\scripts\Install-AwakeGuard.ps1" @Parametros 6>&1 | Out-String)
     } finally {
-        $env:ProgramData = $pdAntes
+        $env:ProgramData = $pdAntes; $env:ProgramFiles = $pfAntes
     }
 }
+$global:awakeLegado = Join-Path $global:sb 'programdata\RustDesk\rustdesk-awake.ps1'
+$global:awakeNovo   = Join-Path $global:sb 'programfiles\setup-rustdesk\rustdesk-awake.ps1'
 function Get-Indice($nome) { return [array]::IndexOf([string[]]$global:chamadas, $nome) }
 
 It 'Install-AwakeGuard para a instancia viva ANTES de registrar e iniciar' {
@@ -709,7 +714,8 @@ It 'Install-AwakeGuard para a instancia viva ANTES de registrar e iniciar' {
     Assert-Equal 'Running' $global:tarefaEstado 'o daemon nao terminou em execucao'
     Assert-True ($saida -match 'instancia anterior do daemon parada') 'nao reportou a parada'
     Assert-True ($saida -match 'daemon em execucao') 'nao confirmou a execucao'
-    Assert-True (Test-Path -LiteralPath (Join-Path $global:sb 'programdata\RustDesk\rustdesk-awake.ps1')) 'nao gravou o script na copia'
+    Assert-True (Test-Path -LiteralPath $global:awakeNovo) 'nao gravou o script em Program Files'
+    Assert-True (-not (Test-Path -LiteralPath $global:awakeLegado)) 'a copia antiga em ProgramData continuou la'
 }
 
 It 'Install-AwakeGuard numa maquina sem a tarefa nao chama Stop' {
@@ -725,6 +731,27 @@ It 'Install-AwakeGuard -Uninstall para o daemon antes de apagar a tarefa' {
     $c = $global:chamadas -join ' | '
     Assert-True ((Get-Indice 'Stop') -ge 0) "nao parou o daemon: $c"
     Assert-True ((Get-Indice 'Stop') -lt (Get-Indice 'Unregister')) "o Stop veio depois do Unregister: $c"
+}
+
+It 'Install-AwakeGuard -Uninstall -WhatIf nao para nem apaga nada' {
+    # Regressao: o Unregister rodava de verdade e a tela dizia 'daemon removido'
+    $saida = Invoke-AwakeGuardFalso -Parametros @{ Uninstall = $true; WhatIf = $true } -Estado 'Running'
+    Assert-Equal 0 @($global:chamadas).Count "houve efeito em simulacao: $($global:chamadas -join ' | ')"
+    Assert-True ($saida -match 'SIMULACAO') 'a saida nao indica simulacao'
+    Assert-True ($saida -notmatch 'daemon removido') 'anunciou remocao que nao houve'
+    Assert-True (Test-Path -LiteralPath $global:awakeLegado) 'apagou arquivo em simulacao'
+}
+
+It 'KeepAwakeWhileConnected = $false para o daemon e so entao apaga a tarefa' {
+    $cfg = Join-Path $global:sb 'awake-desligado.psd1'
+    Set-Content -LiteralPath $cfg -Value '@{ KeepAwakeWhileConnected = $false }' -Encoding ASCII
+
+    $saida = Invoke-AwakeGuardFalso -Parametros @{ ConfigFile = $cfg; WhatIf = $true } -Estado 'Running'
+    Assert-Equal 0 @($global:chamadas).Count "houve efeito em simulacao: $($global:chamadas -join ' | ')"
+    Assert-True ($saida -match 'SIMULACAO') 'a saida nao indica simulacao'
+
+    Invoke-AwakeGuardFalso -Parametros @{ ConfigFile = $cfg } -Estado 'Running' | Out-Null
+    Assert-Equal 'Stop | Unregister' ($global:chamadas -join ' | ')
 }
 
 It 'Install-AwakeGuard -WhatIf nao para o daemon em execucao' {

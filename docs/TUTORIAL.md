@@ -37,7 +37,7 @@ que existe um script em vez de "instale e pronto".
 - [ ] Ser **administrador** dessa máquina (é a sua conta pessoal? então você é)
 - [ ] Internet funcionando — o setup baixa dois instaladores
 - [ ] Um segundo aparelho para testar depois: celular, tablet ou outro PC
-- [ ] Uma senha em mente, só para o acesso remoto. Escolha uma **forte e diferente das
+- [ ] Uma senha em mente, **com pelo menos 8 caracteres**, só para o acesso remoto. Escolha uma **forte e diferente das
       suas outras** — qualquer pessoa na internet que descubra o seu ID vai poder tentar
       essa senha.
 
@@ -108,20 +108,25 @@ powershell.exe -ExecutionPolicy Bypass -File .\Setup.ps1
 > internet por padrão. Ele vale **só para este comando** — não desliga a proteção do
 > sistema.
 
-**Resultado esperado:** uma lista de linhas começando com `[OK]`, `[FALHA]` ou
+**Resultado esperado:** uma lista de linhas começando com `[PASS]`, `[FALHA]` ou
 `[AVISO]`, e no fim um resumo do tipo `=== N falha(s), N aviso(s) ===`. Numa máquina que
 ainda não tem nada, **é normal quase tudo estar em `[FALHA]`** — é exatamente isso que o
 próximo passo vai resolver.
 
 ### 5. Rode o setup completo
 
-Agora o comando que faz o trabalho. Digite exatamente assim:
+Agora os comandos que fazem o trabalho. Digite exatamente assim, um de cada vez, apertando
+**Enter** depois de cada um:
 
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\Setup.ps1 -All -Password (Read-Host -AsSecureString 'senha')
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+.\Setup.ps1 -All -Password (Read-Host -AsSecureString 'senha')
 ```
 
-Ao apertar Enter, aparece `senha:` e o cursor fica parado.
+> O primeiro libera scripts **só nesta janela**; ao fechá-la, tudo volta ao normal. Não use
+> aqui a forma `powershell.exe … -File` do passo 4: ela não consegue repassar a senha.
+
+Depois do segundo, aparece `senha:` e o cursor fica parado.
 
 > **A senha não aparece na tela enquanto você digita.** Nem asteriscos, nem pontinhos —
 > nada. Isso é proposital, não é travamento. Digite a senha escolhida e aperte
@@ -194,14 +199,16 @@ nunca altera nada.
 | `Este modo exige privilegios de Administrador.` | A janela do PowerShell não é a de Administrador. Refaça o passo 2 — o título tem que começar com `Administrador:`. |
 | `Cannot find path` no `cd` | O nome da pasta extraída é outro. Confira no Explorador de Arquivos. |
 | A senha não aparece enquanto digito | Correto, é assim mesmo. Digite e aperte Enter. |
+| `senha curta demais (minimo 8 caracteres)` | Nada foi instalado ainda. Rode de novo o segundo comando do passo 5, com uma senha de 8 caracteres ou mais. |
 | Terminou com `[FALHA] senha ... gravada` | Você rodou sem o `-Password`. Rode `powershell.exe -ExecutionPolicy Bypass -File .\scripts\Set-RustDeskPassword.ps1` como Administrador. |
 | Falha no download do instalador | Antivírus ou rede bloqueando `github.com`. Tente de outra rede. |
 | Outra `[FALHA]` qualquer | Confira a seção *Armadilhas conhecidas* do [`README.md`](../README.md); se não resolver, copie a saída inteira e abra uma *issue* no repositório. |
 
-> **Aviso honesto:** o caminho "máquina Windows recém-formatada" ainda tem trechos que
-> nunca foram executados de ponta a ponta (veja os itens 1 e 2 do
-> [`BACKLOG.md`](../BACKLOG.md)). Se você é a primeira pessoa a rodar isto numa máquina
-> zerada e algo falhar, a saída do comando é informação valiosa — mande.
+> **Aviso honesto:** numa máquina Windows recém-formatada, a instalação do RustDesk e a
+> gravação da senha já foram testadas; a **instalação do Herdr** ainda não (item 1 do
+> [`BACKLOG.md`](../BACKLOG.md)). Se algo
+> falhar, a saída do comando é informação valiosa — mande, conferindo antes que ela não traz o
+> seu ID nem a senha.
 
 ---
 

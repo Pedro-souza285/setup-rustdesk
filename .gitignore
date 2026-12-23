@@ -11,10 +11,16 @@ config/version-custom.psd1
 *.bak
 diagnostics/
 
-# Nunca versionar: os RustDesk.toml carregam senha, salt e chaves do dispositivo
-RustDesk.toml
-RustDesk2.toml
-RustDesk_local.toml
+# Nunca versionar: os .toml do RustDesk carregam senha, salt e chaves do
+# dispositivo, e o nome de cada arquivo em peers/ e o ID de uma maquina. O repo
+# nao tem nenhum .toml proprio, entao a regra vale para todos, com os
+# temporarios e copias (.toml.tmp, .toml.bak).
+*.toml
+*.toml.*
+peers/
+
+# Preferencia local do macOS, como os *-custom.psd1
+config/macos/*-custom.conf
 
 # Windows
 Thumbs.db

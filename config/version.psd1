@@ -12,6 +12,10 @@
       2. baixe o rustdesk-<versao>-x86_64.msi
       3. troque Version e Sha256 aqui
 
+    Isso vale para maquinas novas. '-Install' NAO atualiza um RustDesk ja
+    instalado, so avisa da divergencia. Para atualizar sem perder ID e senha,
+    use o .exe oficial com '--update' (README, secao da versao fixada).
+
     O instalador recusa o arquivo se o hash nao bater, entao um pin com hash
     errado falha alto em vez de instalar algo inesperado.
 

@@ -111,9 +111,13 @@ if ($PeerId) {
     $alvos = @()
 }
 
+# O ID so aparece quando veio em -PeerId: a saida do -All e colada em issue, e
+# aqui passam todas as maquinas que esta controla.
+$n = 0
 foreach ($arquivo in $alvos) {
     $id = [System.IO.Path]::GetFileNameWithoutExtension($arquivo)
-    Write-Host "  peer $id"
+    $n++
+    Write-Host $(if ($PeerId) { "  peer $id" } else { "  peer $n de $($alvos.Count)" })
     if (-not (Test-Path -LiteralPath $arquivo)) {
         Write-Host '    [AVISO] o peer nunca conectou daqui. Use -SetDefault para a primeira conexao ja pedir o modo.'
         continue

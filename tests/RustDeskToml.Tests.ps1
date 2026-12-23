@@ -104,7 +104,7 @@ It 'converte CRLF para LF' {
 
 It 'e idempotente: segunda passada nao altera o arquivo' {
     $f = New-TempToml -Lines $baseToml; $script:tmpFiles += $f
-    $opts = @{ 'enable-terminal' = 'Y'; 'allow-logon-screen-password' = 'Y' }
+    $opts = @{ 'enable-terminal' = 'Y'; 'allow-remove-wallpaper' = 'Y' }
     Set-TomlOption -Path $f -Options $opts -NoBackup | Out-Null
     $antes = [System.IO.File]::ReadAllText($f)
     $r = Set-TomlOption -Path $f -Options $opts -NoBackup
@@ -708,7 +708,7 @@ It 'o carimbo de epoca do watchdog inclui o resume, nao so o boot' {
 }
 
 It 'o watchdog reaplica as mesmas recovery actions do instalador' {
-    # O watchdog e um template isolado (roda em ProgramData, sem lib/), entao a
+    # O watchdog e um template isolado (roda em Program Files, sem lib/), entao a
     # string e duplicada. Este teste impede que as duas copias divirjam.
     $inst = Get-Content -LiteralPath (Join-Path $repoRaiz 'scripts\Install-RustDesk.ps1') -Raw
     $wd   = Get-Content -LiteralPath (Join-Path $repoRaiz 'scripts\watchdog\rustdesk-watchdog.ps1') -Raw
@@ -1065,6 +1065,587 @@ It 'Test-HerdrAppSignature recusa binario sem assinatura sem lancar' {
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     if (Test-Path -LiteralPath $ps) {
         Assert-Equal $false (Test-HerdrAppSignature -Path $ps).Ok 'aceitou assinatura valida de outro emissor'
+    }
+}
+
+Write-Host ''
+Write-Host '=== Testes: argumento nativo, opcoes, pin e redacao ===' -ForegroundColor Cyan
+
+# A regra do CommandLineToArgvW, para provar a ida e volta fora do Windows.
+function Split-LinhaDeComando([string]$Linha) {
+    $lista = New-Object 'System.Collections.Generic.List[string]'
+    $i = 0
+    while ($i -lt $Linha.Length) {
+        while ($i -lt $Linha.Length -and $Linha[$i] -in ' ', "`t") { $i++ }
+        if ($i -ge $Linha.Length) { break }
+        $sb = New-Object System.Text.StringBuilder; $dentro = $false
+        while ($i -lt $Linha.Length) {
+            $barras = 0
+            while ($i -lt $Linha.Length -and $Linha[$i] -eq '\') { $barras++; $i++ }
+            if ($i -lt $Linha.Length -and $Linha[$i] -eq '"') {
+                [void]$sb.Append('\' * [Math]::Floor($barras / 2))
+                if ($barras % 2) { [void]$sb.Append('"') } else { $dentro = -not $dentro }
+                $i++
+                continue
+            }
+            [void]$sb.Append('\' * $barras)
+            if ($i -ge $Linha.Length -or (-not $dentro -and $Linha[$i] -in ' ', "`t")) { break }
+            [void]$sb.Append($Linha[$i]); $i++
+        }
+        $lista.Add($sb.ToString())
+    }
+    return ,$lista.ToArray()
+}
+
+$senhasDificeis = @('simples123', 'minha senha forte', 'ab"cd efg', 'termina em barra\', 'barra e aspa\"x', '\\"" "\\', '"', '', '%PATH% & | ^ <x>')
+
+It 'ConvertTo-NativeArgument: qualquer valor chega como um argumento so, intacto' {
+    foreach ($s in $senhasDificeis) {
+        $r = Split-LinhaDeComando "x.exe --password $(ConvertTo-NativeArgument -Value $s)"
+        Assert-Equal 3 $r.Count "numero de argumentos para <$s>"
+        Assert-True ($r[2] -ceq $s) "ida e volta de <$s> deu <$($r[2])>"
+    }
+}
+
+if ($env:OS -eq 'Windows_NT') {
+    It 'ConvertTo-NativeArgument confere com o CommandLineToArgvW do Windows' {
+        if (-not ('RdTeste.Shell' -as [type])) {
+            Add-Type -Namespace RdTeste -Name Shell -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr CommandLineToArgvW(string lpCmdLine, out int pNumArgs);
+'@
+        }
+        foreach ($s in $senhasDificeis) {
+            $n = 0
+            $p = [RdTeste.Shell]::CommandLineToArgvW("x.exe --password $(ConvertTo-NativeArgument -Value $s)", [ref]$n)
+            $ult = [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::ReadIntPtr($p, 2 * [IntPtr]::Size))
+            [void][Runtime.InteropServices.Marshal]::FreeHGlobal($p)
+            Assert-Equal 3 $n "numero de argumentos para <$s>"
+            Assert-True ($ult -ceq $s) "ida e volta de <$s> deu <$ult>"
+        }
+    }
+}
+
+It 'opcao ausente vale o padrao do RustDesk, com as excecoes' {
+    foreach ($c in @(
+        @('enable-terminal',      'Y', $null, $true),  @('enable-terminal',     'Y', 'N',  $false),
+        @('enable-terminal',      'Y', '',    $true),  @('allow-auto-update',   'N', $null, $true),
+        @('allow-remove-wallpaper', 'Y', $null, $false), @('stop-service',      'N', $null, $true),
+        @('stop-service',         'N', 'Y',   $false), @('direct-server',       'Y', $null, $false),
+        @('disable-udp',          'N', $null, $true),  @('audio-input',         '',  $null, $true),
+        @('audio-input',          '',  'Mic', $false), @('approve-mode', 'password', $null, $false),
+        # ausente = checagem LIGADA, e o repo a quer desligada
+        @('enable-check-update',  'N', $null, $false), @('enable-tcp-punch',    'Y', $null, $true),
+        @('force-always-relay',   'N', $null, $true),  @('force-always-relay',  'Y', $null, $false),
+        # com servidor proprio, ausente equivale a 'N'
+        @('enable-udp-punch',     'Y', $null, $false), @('enable-ipv6-punch',   'Y', $null, $false)
+    )) {
+        $r = Test-RustDeskOptionValue -Key $c[0] -Expected $c[1] -Actual $c[2]
+        Assert-Equal $c[3] $r "$($c[0]): esperado '$($c[1])', no arquivo '$($c[2])'"
+    }
+}
+
+It 'default.psd1 nao traz chave que o cliente oficial ignora' {
+    $op = Import-RustDeskConfigFile -Path (Join-Path $repoRaiz 'config\default.psd1')
+    Assert-True (-not $op.ContainsKey('allow-logon-screen-password')) 'so vale em cliente personalizado (custom.txt)'
+}
+
+It 'Resolve-RustDeskPin nao mistura a versao pedida com o hash da fixada' {
+    $pin = @{ Version = '1.5.5'; Sha256 = 'AAA'; UrlTemplate = 'x{0}'; SignerSubject = 's' }
+    Assert-Equal 'AAA' (Resolve-RustDeskPin -Pin $pin).Sha256
+    Assert-Equal 'AAA' (Resolve-RustDeskPin -Pin $pin -Version '1.5.5').Sha256
+    $r = Resolve-RustDeskPin -Pin $pin -Version '1.4.8'
+    Assert-Equal '1.4.8' $r.Version
+    Assert-Equal '' $r.Sha256 'hash de outra versao'
+    Assert-Equal 'BBB' (Resolve-RustDeskPin -Pin $pin -Version '1.4.8' -Sha256 'BBB').Sha256
+    Assert-Equal '' (Resolve-RustDeskPin -Pin $pin -Version 'latest').Sha256
+    Assert-Equal '1.5.5' $pin.Version 'alterou o pin original'
+}
+
+It 'Get-ExeFromImagePath le as formas do registro de servico' {
+    Assert-Equal 'C:\Program Files\RustDesk\rustdesk.exe' (Get-ExeFromImagePath '"C:\Program Files\RustDesk\rustdesk.exe" --service')
+    Assert-Equal 'D:\Apps com espaco\rustdesk.exe' (Get-ExeFromImagePath 'D:\Apps com espaco\rustdesk.exe --service')
+    Assert-Equal $null (Get-ExeFromImagePath '')
+}
+
+It 'Hide-RustDeskIdentity tira senha, ID e IP e preserva o resto do log' {
+    Assert-Equal '"C:\x\rustdesk.exe" --password <REDIGIDO>' (Hide-RustDeskIdentity -Text '"C:\x\rustdesk.exe" --password "minha senha forte"')
+    Assert-Equal 'rustdesk.exe --connect <id>' (Hide-RustDeskIdentity -Text 'rustdesk.exe --connect meu-pc-01')
+    $log = '[2026-11-12 18:34:20.123456 -03:00] INFO [src/server/connection.rs:512] #7 Connection opened from 189.10.20.30:51000 peer 123456789 / 123 456 789'
+    Assert-Equal '[2026-11-12 18:34:20.123456 -03:00] INFO [src/server/connection.rs:512] #7 Connection opened from <ip>:51000 peer <id> / <id>' (Hide-RustDeskIdentity -Text $log)
+    Assert-Equal 'local [<ip>]:21118 e <ip>, hbb_common::config' (Hide-RustDeskIdentity -Text 'local [2804:14c:1::abcd]:21118 e 2001:db8:0:1:2:3:4:5, hbb_common::config')
+    Assert-Equal 'sessao de <id> aberta, notebook-da-ana2 nao' (Hide-RustDeskIdentity -Text 'sessao de notebook-da-ana aberta, notebook-da-ana2 nao' -KnownIds @('notebook-da-ana'))
+}
+
+It 'Select-ResumeEvent conta o 507 e junta os eventos do mesmo retorno' {
+    $t = [datetime]'2026-11-12 08:00:00'
+    $ev = @(
+        [PSCustomObject]@{ Id = 42;  TimeCreated = $t.AddMinutes(-60) }
+        [PSCustomObject]@{ Id = 1;   TimeCreated = $t.AddSeconds(3) }
+        [PSCustomObject]@{ Id = 107; TimeCreated = $t }
+        [PSCustomObject]@{ Id = 507; TimeCreated = $t.AddHours(2) }
+        [PSCustomObject]@{ Id = 507; TimeCreated = $t.AddHours(2).AddSeconds(30) }
+        [PSCustomObject]@{ Id = 131; TimeCreated = $t.AddHours(3) }
+    )
+    $r = @(Select-ResumeEvent -Events $ev)
+    Assert-Equal '107,507' (($r | ForEach-Object { $_.Id }) -join ',')
+    Assert-Equal 0 @(Select-ResumeEvent -Events @()).Count
+    $src = Get-Content -Raw -LiteralPath (Join-Path $scriptsDir 'Get-PowerDiagnostics.ps1')
+    Assert-True ($src -match 'Select-ResumeEvent') 'o diagnostico nao usa a selecao'
+}
+
+It 'valor com apostrofo, aspa, barra ou controle continua TOML valido e volta igual' {
+    foreach ($v in "Microfone (D'Angelo)", 'a"b', 'c\d', "tab`te 'aspas'", "linha`nnova", ("esc" + [char]27 + "'"), ("Jo" + [char]0x00E3 + "o's")) {
+        $f = New-TempToml -Lines $baseToml; $script:tmpFiles += $f
+        $null = Set-TomlOption -Path $f -Options @{ 'audio-input' = $v } -NoBackup
+        Assert-True ((Get-TomlOption -Path $f -Key 'audio-input') -ceq $v) "ida e volta de <$v>"
+        # uma linha so, e a segunda passada nao mexe
+        Assert-Equal ($baseToml.Count + 1) ([System.IO.File]::ReadAllLines($f).Count)
+        Assert-True (-not (Set-TomlOption -Path $f -Options @{ 'audio-input' = $v } -NoBackup).Changed) "regravou <$v>"
+    }
+    $f = New-TempToml -Lines $baseToml; $script:tmpFiles += $f
+    $null = Set-TomlOption -Path $f -Options @{ 'audio-input' = "D'Angelo" } -NoBackup
+    Assert-True ([System.IO.File]::ReadAllText($f).Contains('audio-input = "D''Angelo"')) 'apostrofo dentro de aspas simples'
+}
+
+It 'o token do Show-NetworkCheck vem de gerador criptografico' {
+    $src = Get-Content -Raw -LiteralPath (Join-Path $scriptsDir 'Show-NetworkCheck.ps1')
+    $linha = [regex]::Match($src, '(?s)\$bytesToken = .*?\$token = [^\r\n]+').Value
+    Assert-True ($linha -match 'RandomNumberGenerator') 'o token voltou a ser previsivel'
+    Invoke-Expression $linha
+    Assert-True ($token -cmatch '^[0-9a-f]{32}$') "formato: $token"
+}
+
+It 'ConvertTo-TomlLiteral escapa caractere de controle' {
+    Assert-Equal '"a\tb\nc\u001B\u007F"' (ConvertTo-TomlLiteral -Value ("a`tb`nc" + [char]27 + [char]127))
+}
+
+Write-Host ''
+Write-Host '=== Testes: scripts executados contra um Windows falso ===' -ForegroundColor Cyan
+
+# Roda os scripts de verdade, numa COPIA do repositorio e num processo filho, com
+# servico, Agendador, firewall e msiexec trocados por funcoes. Nao toca na maquina
+# e nao precisa de Windows. O que NAO prova: que os cmdlets reais aceitam as
+# mesmas chamadas.
+$mundoFalso = @'
+$ErrorActionPreference = 'Stop'
+$raiz = Split-Path -Parent $PSCommandPath
+$env:ProgramFiles = Join-Path $raiz 'pf'
+${env:ProgramFiles(x86)} = Join-Path $raiz 'pf86'
+$env:ProgramData  = Join-Path $raiz 'pd'
+$env:APPDATA      = Join-Path $raiz 'appdata'
+$env:LOCALAPPDATA = Join-Path $raiz 'local'
+$env:USERPROFILE  = Join-Path $raiz 'perfil'
+$env:RDTESTE_SYSROOT = Join-Path $raiz 'win'
+$env:USERDOMAIN = 'TESTE'; $env:USERNAME = 'ana'
+$exe     = Join-Path $env:ProgramFiles 'RustDesk\rustdesk.exe'
+$sistema = Join-Path $env:ProgramFiles 'setup-rustdesk'
+$legado  = Join-Path $env:ProgramData 'RustDesk'
+$cfgUsr  = Join-Path $env:APPDATA 'RustDesk\config\RustDesk2.toml'
+$cfgSvc  = Join-Path $env:RDTESTE_SYSROOT 'ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk2.toml'
+function Novo($arquivo, $texto = '') {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $arquivo) -Force | Out-Null
+    [System.IO.File]::WriteAllText($arquivo, $texto)
+}
+New-Item -ItemType Directory -Path $env:APPDATA -Force | Out-Null
+function global:Ev($x) { Write-Host "EV:$x" }
+
+$global:svcEstado = 'Running'; $global:svcPara = $true; $global:emSessao = $false; $global:tarefa = $null
+function global:Get-Service {
+    param($Name)
+    if (-not $global:svcEstado) { return $null }
+    $o = [PSCustomObject]@{ Name = 'rustdesk'; Status = $global:svcEstado; StartType = 'Automatic' }
+    $o | Add-Member -MemberType ScriptMethod -Name Refresh -Value { $this.Status = $global:svcEstado }
+    $o | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { param($s, $t) if ($global:svcEstado -ne $s) { throw 'tempo esgotado' } }
+    return $o
+}
+function global:Stop-Service  { Ev 'svc-stop'; if ($global:svcPara) { $global:svcEstado = 'Stopped' } }
+function global:Start-Service { Ev 'svc-start'; $global:svcEstado = 'Running' }
+function global:Set-Service   { }
+function global:Start-Sleep   { }
+# Stop-RustDeskClean encerra os rustdesk.exe interativos: sem isto seriam os da maquina de verdade.
+function global:Get-Process {
+    param($Name, $Id)
+    if ($Id) { return (Microsoft.PowerShell.Management\Get-Process -Id $Id) }
+    if ($Name -eq 'rustdesk') { [PSCustomObject]@{ Id = 4242; SessionId = 1 }; [PSCustomObject]@{ Id = 4243; SessionId = 0 } }
+}
+function global:Stop-Process { param($Id) Ev "kill $Id" }
+function global:sc.exe        { $global:LASTEXITCODE = 0; 'REINICIAR -- Espera = 5000 ms' }
+function global:Get-CimInstance {
+    param($ClassName)
+    if ($ClassName -eq 'Win32_OperatingSystem') { return [PSCustomObject]@{ LastBootUpTime = [datetime]'2026-01-01' } }
+    if ($ClassName -eq 'Win32_Process' -and $global:emSessao) { return [PSCustomObject]@{ ProcessId = 1; SessionId = 1; CommandLine = 'rustdesk.exe --cm' } }
+}
+function global:Get-WinEvent { throw 'sem eventos' }
+function global:Get-ItemProperty { }   # sem servico no registro, mesmo com o RustDesk instalado aqui
+function global:Get-NetIPAddress { }
+function global:Get-NetFirewallApplicationFilter { }
+function global:Get-NetFirewallRule { }
+function global:Get-NetFirewallProfile { [PSCustomObject]@{ Name = 'Domain'; Enabled = 'False' }; [PSCustomObject]@{ Name = 'Private'; Enabled = 'False' }; [PSCustomObject]@{ Name = 'Public'; Enabled = 'False' } }
+function global:New-ScheduledTaskAction { param($Execute, $Argument) [PSCustomObject]@{ Execute = $Execute; Argument = $Argument } }
+function global:New-ScheduledTaskTrigger { [PSCustomObject]@{ Repetition = [PSCustomObject]@{ Interval = 'PT10M'; Duration = $null } } }
+function global:New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) [PSCustomObject]@{ RunLevel = $RunLevel; LogonType = $LogonType } }
+function global:New-ScheduledTaskSettingsSet { }
+function global:Get-CimClass { throw 'sem classe de evento' }
+function global:Get-ScheduledTask { return $global:tarefa }
+function global:Register-ScheduledTask {
+    param($TaskName, $Action, $Trigger, $Principal)
+    Ev "register $TaskName legado=$(Test-Path -LiteralPath (Join-Path $legado 'rustdesk-watchdog.ps1')) $($Principal.LogonType)/$($Principal.RunLevel) $($Action.Argument)"
+    $global:tarefa = [PSCustomObject]@{ TaskName = $TaskName; State = 'Ready'; Triggers = @($Trigger) }
+}
+function global:Start-ScheduledTask { param($TaskName) Ev "task-start $TaskName" }
+function global:Unregister-ScheduledTask { param($TaskName) Ev "unregister $TaskName" }
+'@
+
+function New-RepoFalso {
+    $raiz = Join-Path ([System.IO.Path]::GetTempPath()) ('repo-falso-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $raiz -Force | Out-Null
+    foreach ($x in 'lib', 'scripts', 'config', 'Setup.ps1') { Copy-Item (Join-Path $repoRaiz $x) -Destination $raiz -Recurse -Force }
+    # config pessoal de quem roda o teste nao pode mudar o resultado
+    Get-ChildItem -LiteralPath (Join-Path $raiz 'config') -Filter '*custom.psd1' | Remove-Item -Force
+
+    $mod = Join-Path $raiz 'lib\RustDeskCommon.psm1'
+    $txt = [System.IO.File]::ReadAllText($mod)
+    # SystemRoot falso so na lib: trocar a variavel do processo quebraria o proprio Windows
+    $txt = $txt.Replace('$env:SystemRoot', '$env:RDTESTE_SYSROOT')
+    $txt = $txt.Replace('Export-ModuleMember -Function Test-Elevated',
+        "function Test-Elevated { return (`$env:RDTESTE_COMUM -ne '1') }`nExport-ModuleMember -Function Test-Elevated")
+    [System.IO.File]::WriteAllText($mod, $txt)
+    return $raiz
+}
+
+function Invoke-NoFilho([string]$Corpo) {
+    # Devolve Saida (texto), Eventos (lista) e Codigo do processo filho.
+    $raiz  = New-RepoFalso
+    $antes = $ErrorActionPreference
+    try {
+        $filho = Join-Path $raiz 'filho.ps1'
+        [System.IO.File]::WriteAllText($filho, "$mundoFalso`n$Corpo`n")
+        # no 5.1, stderr de programa nativo com 2>&1 vira erro terminante sob Stop
+        $ErrorActionPreference = 'Continue'
+        # -join, nao Out-String: ele quebra linha comprida na largura do console
+        $linhas = @(& (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $filho 2>&1)
+        $codigo = $LASTEXITCODE
+        $saida  = ($linhas | ForEach-Object { [string]$_ }) -join "`n"
+        return [PSCustomObject]@{
+            Saida   = $saida
+            Codigo  = $codigo
+            Eventos = @([regex]::Matches($saida, '(?m)^EV:(.*?)\r?$') | ForEach-Object { $_.Groups[1].Value })
+        }
+    } finally {
+        $ErrorActionPreference = $antes
+        Get-ChildItem -LiteralPath $raiz -Recurse -File -Force | Where-Object { $_.IsReadOnly } | ForEach-Object { $_.IsReadOnly = $false }
+        Remove-Item -LiteralPath $raiz -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+It 'Setup.ps1 repassa o codigo de saida da verificacao' {
+    foreach ($c in 0, 1) {
+        $r = Invoke-NoFilho @"
+Set-Content -LiteralPath (Join-Path `$raiz 'scripts\Test-RustDeskSetup.ps1') -Value 'exit $c' -Encoding ASCII
+# -File num processo proprio, como numa automacao: so um exit do Setup.ps1 conta
+& (Get-Process -Id `$PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path `$raiz 'Setup.ps1')
+exit `$LASTEXITCODE
+"@
+        Assert-Equal $c $r.Codigo $r.Saida
+    }
+}
+
+It 'Test-RustDeskSetup.ps1 sempre sai com codigo explicito' {
+    $src = (Get-Content -Raw -LiteralPath (Join-Path $scriptsDir 'Test-RustDeskSetup.ps1')).TrimEnd()
+    Assert-True ($src.EndsWith('exit 0')) 'sem exit 0, o Setup.ps1 leria o codigo do ultimo programa chamado'
+}
+
+It 'senha curta para o Setup.ps1 antes de qualquer passo' {
+    $r = Invoke-NoFilho 'try { & (Join-Path $raiz "Setup.ps1") -All -Password (ConvertTo-SecureString "curta" -AsPlainText -Force) } catch { Ev "erro $($_.Exception.Message)" }'
+    Assert-Equal 1 $r.Eventos.Count "algum passo rodou: $($r.Eventos -join '|')"
+    Assert-True ($r.Eventos[0] -match '^erro senha curta demais') $r.Eventos[0]
+}
+
+$corpoSenha = @'
+Novo $exe
+function global:Start-Process {
+    param($FilePath, $ArgumentList, $RedirectStandardOutput)
+    Ev "args $ArgumentList"
+    [System.IO.File]::WriteAllText($RedirectStandardOutput, $resposta)
+}
+try { & (Join-Path $raiz 'scripts\Set-RustDeskPassword.ps1') -Password (ConvertTo-SecureString $senha -AsPlainText -Force) }
+catch { Ev "erro $($_.Exception.Message)" }
+'@
+
+It 'Set-RustDeskPassword passa senha com espaco e aspa como um argumento so' {
+    $r = Invoke-NoFilho "`$resposta = 'Done!'; `$senha = 'ab`"cd efgh'`n$corpoSenha"
+    Assert-Equal 'args --password "ab\"cd efgh"' ($r.Eventos -join '|')
+}
+
+It 'Set-RustDeskPassword falha com resposta inesperada e com senha curta' {
+    $r = Invoke-NoFilho "`$resposta = 'erro de ipc'; `$senha = 'longabastante'`n$corpoSenha"
+    Assert-Equal 2 $r.Eventos.Count 'resposta inesperada passou por sucesso'
+    Assert-True ($r.Eventos[1] -match "^erro .*NAO foi confirmada.*erro de ipc") 'a resposta do RustDesk se perdeu'
+    $r = Invoke-NoFilho "`$resposta = 'Done!'; `$senha = 'curta'`n$corpoSenha"
+    Assert-True (($r.Eventos -join '|') -match '^erro senha curta demais') 'chamou o RustDesk com senha curta'
+}
+
+It 'o exe do RustDesk nunca vem do PATH' {
+    $r = Invoke-NoFilho @'
+Novo (Join-Path $raiz 'intruso\rustdesk.exe')
+$env:PATH = (Join-Path $raiz 'intruso') + [IO.Path]::PathSeparator + $env:PATH
+Import-Module (Join-Path $raiz 'lib\RustDeskCommon.psm1') -Force
+Ev "exe=$((Get-RustDeskPaths).Exe)"
+function global:Get-ItemProperty { [PSCustomObject]@{ ImagePath = '"' + (Join-Path $raiz 'outro lugar\rustdesk.exe') + '" --service' } }
+Novo (Join-Path $raiz 'outro lugar\rustdesk.exe')
+Ev "servico=$((Get-RustDeskPaths).Exe -like '*outro lugar*')"
+'@
+    Assert-Equal 'exe=' $r.Eventos[0] 'usou o rustdesk.exe do PATH'
+    Assert-Equal 'servico=True' $r.Eventos[1] 'nao achou pelo ImagePath do servico'
+}
+
+# --- Set-RustDeskConfig: o servico volta em qualquer caso ---------------
+$corpoConfig = @'
+Novo $exe
+Novo $cfgUsr "[options]`n"; Novo $cfgSvc "[options]`n"
+function global:Start-Process { }
+'@
+
+It 'Set-RustDeskConfig para, edita as duas configs e sobe o servico' {
+    $r = Invoke-NoFilho ($corpoConfig + @'
+
+& (Join-Path $raiz 'scripts\Set-RustDeskConfig.ps1')
+Ev "usr=$([System.IO.File]::ReadAllText($cfgUsr) -match 'enable-terminal') svc=$([System.IO.File]::ReadAllText($cfgSvc) -match 'enable-terminal')"
+'@)
+    Assert-Equal 0 $r.Codigo $r.Saida
+    Assert-True (($r.Eventos -join '|') -match '^svc-stop\|kill 4242\|svc-start\|.*usr=True svc=True$') ($r.Eventos -join '|')
+}
+
+It 'Set-RustDeskConfig religa o servico quando a edicao falha' {
+    $r = Invoke-NoFilho ($corpoConfig + @'
+
+(Get-Item -LiteralPath $cfgSvc).IsReadOnly = $true
+& (Join-Path $raiz 'scripts\Set-RustDeskConfig.ps1')
+Ev 'seguiu'
+'@)
+    Assert-True ($r.Codigo -ne 0) 'a falha de gravacao passou por sucesso'
+    Assert-True ($r.Eventos -contains 'svc-start') "o servico ficou parado: $($r.Eventos -join '|')"
+    Assert-True ($r.Eventos -notcontains 'seguiu') 'o script nao abortou'
+}
+
+It 'Set-RustDeskConfig sem o servico registrado manda recriar pelo -Install' {
+    $r = Invoke-NoFilho ($corpoConfig + "`n`$global:svcEstado = `$null`n& (Join-Path `$raiz 'scripts\Set-RustDeskConfig.ps1')")
+    Assert-True ($r.Codigo -ne 0) 'servico ausente passou por sucesso'
+    Assert-True ($r.Saida -match 'Setup\.ps1 -Install') $r.Saida
+    Assert-True ($r.Eventos -notcontains 'svc-start') 'tentou iniciar um servico que nao existe'
+}
+
+It 'Start-RustDeskClean espera uma parada atrasada antes de iniciar' {
+    $r = Invoke-NoFilho @'
+Import-Module (Join-Path $raiz 'lib\RustDeskCommon.psm1') -Force
+$global:svcEstado = 'StopPending'
+function global:Get-Service {
+    param($Name)
+    $o = [PSCustomObject]@{ Name = 'rustdesk'; Status = $global:svcEstado; StartType = 'Automatic' }
+    $o | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { param($s, $t) Ev "espera $s"; if ($s -eq 'Stopped') { $global:svcEstado = 'Stopped' } }
+    return $o
+}
+function global:Start-Service {
+    if ($global:svcEstado -eq 'StopPending') { throw 'o SCM recusa em StopPending' }
+    Ev 'svc-start'; $global:svcEstado = 'Running'
+}
+Start-RustDeskClean | Out-Null
+'@
+    Assert-Equal 0 $r.Codigo $r.Saida
+    Assert-Equal 'espera Stopped|svc-start|espera Running' ($r.Eventos -join '|')
+}
+
+It 'Set-RustDeskConfig nao edita nada se o servico nao parar' {
+    $r = Invoke-NoFilho ($corpoConfig + @'
+
+$global:svcPara = $false
+try { & (Join-Path $raiz 'scripts\Set-RustDeskConfig.ps1') } catch { Ev "erro $($_.Exception.Message)" }
+Ev "usr=$([System.IO.File]::ReadAllText($cfgUsr) -match 'enable-terminal')"
+'@)
+    $e = $r.Eventos -join '|'
+    Assert-True ($e -match 'erro o servico rustdesk nao parou') $e
+    Assert-True ($e -match 'usr=False') 'editou a config com o servico no ar'
+}
+
+# --- Install-RustDesk: download, conferencia e msiexec -------------------
+$corpoInstall = @'
+$global:codigoMsi = 0
+function global:Invoke-WebRequest { param($Uri, $OutFile) Ev "download $Uri em-sistema=$($OutFile.StartsWith($sistema))"; [System.IO.File]::WriteAllText($OutFile, 'msi falso') }
+function global:Get-AuthenticodeSignature { [PSCustomObject]@{ Status = 'Valid'; SignerCertificate = [PSCustomObject]@{ Subject = "CN=$($global:assinante)" } } }
+function global:Start-Process {
+    param($FilePath, $ArgumentList)
+    if ($FilePath -eq 'msiexec.exe') { Ev 'msiexec'; Novo $exe; Novo $cfgUsr; Novo $cfgSvc }
+    [PSCustomObject]@{ ExitCode = $global:codigoMsi }
+}
+Import-Module (Join-Path $raiz 'lib\RustDeskCommon.psm1') -Force
+$global:assinante = (Get-RustDeskPin).SignerSubject
+function Sobrou { @(Get-ChildItem -LiteralPath $sistema -Recurse -File).Count }
+$inst = Join-Path $raiz 'scripts\Install-RustDesk.ps1'
+'@
+
+It 'Install-RustDesk nao executa .msi com hash errado e apaga o download' {
+    $r = Invoke-NoFilho ($corpoInstall + @'
+
+try { & $inst } catch { Ev "erro $($_.Exception.Message.Split("`n")[0])" }
+Ev "sobrou=$(Sobrou)"
+'@)
+    $e = $r.Eventos -join '|'
+    Assert-True ($e -match 'em-sistema=True') "baixou para pasta que o usuario comum grava: $e"
+    Assert-True ($e -match 'erro SHA-256 .* nao bate') $e
+    Assert-True ($r.Eventos -notcontains 'msiexec') 'executou o instalador adulterado'
+    Assert-True ($e -match 'sobrou=0') 'o .msi ficou no disco'
+}
+
+It 'Install-RustDesk -Version sem hash avisa e confere so a assinatura' {
+    $r = Invoke-NoFilho "$corpoInstall`n& `$inst -Version '1.4.8'"
+    Assert-Equal 0 $r.Codigo $r.Saida
+    Assert-True ($r.Eventos -contains 'msiexec') 'nao instalou'
+    Assert-True (($r.Eventos -join '|') -match '1\.4\.8') 'baixou outra versao'
+    Assert-True ($r.Saida -match 'AVISO: sem SHA-256') 'nao avisou da falta de hash'
+    $r = Invoke-NoFilho "$corpoInstall`n& `$inst -Version '1.4.8' -Sha256 ('0' * 64)"
+    Assert-True ($r.Codigo -ne 0 -and $r.Eventos -notcontains 'msiexec') 'ignorou o -Sha256 informado'
+}
+
+It 'Install-RustDesk: 3010 e 1641 sao sucesso; outro codigo falha e guarda o .msi' {
+    foreach ($c in 3010, 1641) {
+        $r = Invoke-NoFilho "$corpoInstall`n`$global:codigoMsi = $c`n& `$inst -Version '1.4.8'`nEv `"sobrou=`$(Sobrou)`""
+        Assert-Equal 0 $r.Codigo "codigo ${c}: $($r.Saida)"
+        Assert-True ($r.Saida -match "reinicio \(msiexec $c\)") 'nao avisou do reinicio'
+        Assert-True ($r.Eventos -contains 'sobrou=0') 'o .msi ficou no disco'
+    }
+    $r = Invoke-NoFilho "$corpoInstall`n`$global:codigoMsi = 1603`ntry { & `$inst -Version '1.4.8' } catch { Ev 'erro' }`nEv `"sobrou=`$(Sobrou)`""
+    Assert-True ($r.Eventos -contains 'erro') 'codigo 1603 passou por sucesso'
+    Assert-True ($r.Eventos -contains 'sobrou=1') 'a mensagem diz que o .msi ficou, e ele nao ficou'
+}
+
+# --- watchdog -----------------------------------------------------------
+It 'Install-Watchdog grava em Program Files, so com a config do servico, e limpa o lugar antigo' {
+    $r = Invoke-NoFilho @'
+Novo $exe
+Novo (Join-Path $legado 'rustdesk-watchdog.ps1') 'velho'
+& (Join-Path $raiz 'scripts\Install-Watchdog.ps1')
+$wd = Join-Path $sistema 'rustdesk-watchdog.ps1'
+$txt = [System.IO.File]::ReadAllText($wd)
+Ev "legado=$(Test-Path -LiteralPath (Join-Path $legado 'rustdesk-watchdog.ps1')) svc=$($txt.Contains($cfgSvc)) usr=$($txt.Contains($env:APPDATA))"
+'@
+    Assert-Equal 0 $r.Codigo $r.Saida
+    $reg = @($r.Eventos | Where-Object { $_ -match '^register' })[0]
+    Assert-True ($reg -match 'legado=True') 'apagou o script antigo antes de trocar a tarefa'
+    Assert-True ($reg -match 'setup-rustdesk.rustdesk-watchdog\.ps1') "a tarefa nao aponta para o lugar novo: $reg"
+    Assert-Equal 'legado=False svc=True usr=False' $r.Eventos[-1]
+}
+
+# Executa o watchdog gerado, do jeito que a tarefa o executa.
+$corpoWatchdog = @'
+Novo $exe
+Novo $cfgUsr "[options]`nstop-service = 'Y'`n"
+Novo $cfgSvc "[options]`nstop-service = 'Y'`nenable-audio = 'Y'`n"
+$t = [System.IO.File]::ReadAllText((Join-Path $raiz 'scripts\watchdog\rustdesk-watchdog.ps1'))
+New-Item -ItemType Directory -Path $sistema -Force | Out-Null
+$t = $t.Replace('__EXE__', $exe).Replace('__LOGFILE__', (Join-Path $sistema 'watchdog.log')).Replace('__SVCCONFIG__', $cfgSvc).Replace('__SVCLOGDIR__', (Join-Path $raiz 'nada'))
+$wd = Join-Path $sistema 'rustdesk-watchdog.ps1'
+[System.IO.File]::WriteAllText($wd, $t)
+function global:Start-Service {
+    Ev "svc-start com-Y=$([System.IO.File]::ReadAllText($cfgSvc) -match "stop-service = 'Y'")"
+    $global:svcEstado = 'Running'
+}
+'@
+$fimWatchdog = @'
+
+& $wd
+Ev "svc-Y=$([System.IO.File]::ReadAllText($cfgSvc) -match "stop-service = 'Y'") usr-Y=$([System.IO.File]::ReadAllText($cfgUsr) -match "stop-service = 'Y'") audio=$([System.IO.File]::ReadAllText($cfgSvc) -match 'enable-audio') bak-usr=$(Test-Path -LiteralPath "$cfgUsr.watchdog.bak") estado=$global:svcEstado"
+Get-Content -LiteralPath (Join-Path $sistema 'watchdog.log') | ForEach-Object { Write-Host "LOG $_" }
+'@
+
+It 'watchdog: stop-service Y com o servico no ar para, corrige e sobe de novo' {
+    $r = Invoke-NoFilho ($corpoWatchdog + $fimWatchdog)
+    Assert-Equal 0 $r.Codigo $r.Saida
+    Assert-Equal 'svc-stop|svc-start com-Y=False|svc-Y=False usr-Y=True audio=True bak-usr=False estado=Running' ($r.Eventos -join '|')
+}
+
+It 'watchdog: com o servico parado, corrige a config antes de iniciar' {
+    $r = Invoke-NoFilho ("$corpoWatchdog`n`$global:svcEstado = 'Stopped'" + $fimWatchdog)
+    Assert-Equal 'svc-start com-Y=False|svc-Y=False usr-Y=True audio=True bak-usr=False estado=Running' ($r.Eventos -join '|')
+}
+
+It 'watchdog: com sessao remota ativa nao para o servico nem edita' {
+    $r = Invoke-NoFilho ("$corpoWatchdog`n`$global:emSessao = `$true" + $fimWatchdog)
+    Assert-Equal 'svc-Y=True usr-Y=True audio=True bak-usr=False estado=Running' ($r.Eventos -join '|')
+    Assert-True ($r.Saida -match 'Correcao adiada') 'nao registrou o motivo'
+}
+
+It 'watchdog: se o servico nao parar, a config fica como esta' {
+    $r = Invoke-NoFilho ("$corpoWatchdog`n`$global:svcPara = `$false" + $fimWatchdog)
+    Assert-Equal 'svc-stop|svc-Y=True usr-Y=True audio=True bak-usr=False estado=Running' ($r.Eventos -join '|')
+}
+
+It 'watchdog: sem stop-service Y o servico nao e tocado' {
+    $r = Invoke-NoFilho ("$corpoWatchdog`nNovo `$cfgSvc `"[options]``nenable-audio = 'Y'``n`"" + $fimWatchdog)
+    Assert-Equal 'svc-Y=False usr-Y=True audio=True bak-usr=False estado=Running' ($r.Eventos -join '|')
+}
+
+# --- Herdr, privacy mode, transcricao ------------------------------------
+$corpoHerdr = @'
+Import-Module (Join-Path $raiz 'lib\RustDeskCommon.psm1') -Force
+$h = Join-Path $env:LOCALAPPDATA 'Programs\Herdr\bin\herdr.exe'
+Novo $h
+function global:Start-Process { param($FilePath, $ArgumentList) Ev "start-process $ArgumentList" }
+$mod = Join-Path $raiz 'lib\RustDeskCommon.psm1'
+$m = [System.IO.File]::ReadAllText($mod)
+$m = $m.Replace('function Test-Elevated { return', "function Test-HerdrServer { return `$false }`nfunction Wait-HerdrServer { param(`$TimeoutSeconds, `$PollMilliseconds) return `$true }`nfunction Test-Elevated { return")
+[System.IO.File]::WriteAllText($mod, $m)
+'@
+
+It 'Install-Herdr elevado sobe o servidor pela tarefa, nunca por Start-Process' {
+    $r = Invoke-NoFilho "$corpoHerdr`n& (Join-Path `$raiz 'scripts\Install-Herdr.ps1')"
+    Assert-Equal 0 $r.Codigo $r.Saida
+    Assert-True ($r.Eventos[0] -match '^register HerdrServer .*Interactive/Limited') $r.Eventos[0]
+    Assert-Equal 'task-start HerdrServer' $r.Eventos[1]
+    Assert-Equal 2 $r.Eventos.Count ($r.Eventos -join '|')
+}
+
+It 'Install-Herdr elevado e sem tarefa nao sobe servidor como Administrador' {
+    $r = Invoke-NoFilho "$corpoHerdr`n& (Join-Path `$raiz 'scripts\Install-Herdr.ps1') -NoAutostart"
+    Assert-Equal 0 $r.Eventos.Count ($r.Eventos -join '|')
+    Assert-True ($r.Saida -match 'servidor nao iniciado') 'nao avisou'
+}
+
+It 'Install-Herdr sem elevacao segue iniciando direto' {
+    $r = Invoke-NoFilho "$corpoHerdr`n`$env:RDTESTE_COMUM = '1'`n& (Join-Path `$raiz 'scripts\Install-Herdr.ps1')"
+    Assert-Equal 'start-process server' $r.Eventos[-1]
+}
+
+It 'Enable-PrivacyMode sem -PeerId nao imprime o ID de nenhum peer, nem no backup' {
+    foreach ($simula in '', ' -WhatIf') {
+        $r = Invoke-NoFilho (@'
+foreach ($id in '987654321', 'pc-da-ana') { Novo (Join-Path $env:APPDATA "RustDesk\config\peers\$id.toml") "privacy_mode = false`n`n[options]`n" }
+& (Join-Path $raiz 'scripts\Enable-PrivacyMode.ps1')
+'@ + $simula)
+        Assert-Equal 0 $r.Codigo $r.Saida
+        Assert-True ($r.Saida -match 'peer 2 de 2') 'nao mostrou a contagem'
+        Assert-True ($r.Saida -notmatch '987654321|pc-da-ana') "vazou o ID (opcoes: '$simula'): $($r.Saida)"
+    }
+}
+
+It 'Show-AgentTranscript acha o projeto com espaco no caminho, e pelo cwd se o nome nao bater' {
+    $raiz = Join-Path ([System.IO.Path]::GetTempPath()) ('perfil-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $proj = [System.IO.Path]::GetFullPath((Join-Path $raiz 'Ana Lima\meu.repo'))
+    $antes = $env:USERPROFILE
+    try {
+        $env:USERPROFILE = $raiz
+        $linha = (@{ type = 'user'; cwd = $proj; message = @{ content = 'ola' } } | ConvertTo-Json -Compress)
+        foreach ($nome in ($proj -replace '[^A-Za-z0-9]', '-'), 'nome-que-nao-segue-a-regra') {
+            $dir = Join-Path $raiz ".claude\projects\$nome"
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $dir 'sessao1.jsonl'), "{`"type`":`"mode`"}`n$linha`n")
+            $r = & (Join-Path $scriptsDir 'Show-AgentTranscript.ps1') -ProjectPath $proj -List
+            Assert-Equal 'sessao1' $r.Sessao "pasta $nome"
+            Remove-Item -LiteralPath $dir -Recurse -Force
+        }
+    } finally {
+        $env:USERPROFILE = $antes
+        Remove-Item -LiteralPath $raiz -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

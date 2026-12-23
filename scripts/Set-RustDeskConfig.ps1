@@ -72,66 +72,86 @@ if (-not $paths.Installed) { throw 'RustDesk nao esta instalado. Rode Setup.ps1 
 # ainda derrubava o servico, que e o oposto de simular.
 $simulando = [bool]$WhatIfPreference
 
-# --- parar antes de editar -------------------------------------------
-if (-not $NoRestart -and -not $simulando) {
-    $log += '--- parando o RustDesk ---'
-    $log += Stop-RustDeskClean
-} elseif ($simulando) {
-    $log += '--- (WhatIf) o RustDesk seria parado aqui ---'
-}
-
-# --- editar as duas configs ------------------------------------------
-foreach ($target in @(
-    @{ Nome = 'USUARIO'; Arquivo = $paths.UserConfig },
-    @{ Nome = 'SERVICO'; Arquivo = $paths.ServiceConfig }
-)) {
-    $log += "--- config do $($target.Nome): $($target.Arquivo) ---"
-    if (-not (Test-Path -LiteralPath $target.Arquivo)) {
-        # o arquivo so nasce depois que o RustDesk roda uma vez naquele perfil
-        $log += '  ARQUIVO NAO EXISTE. Abra o RustDesk uma vez (usuario) ou deixe o servico'
-        $log += '  rodar alguns segundos (servico) para ele ser criado, e repita este passo.'
-        continue
+# Do momento em que a parada e pedida ate o fim da edicao, qualquer erro sairia
+# do script com o RustDesk parado - e a parada e limpa, entao as recovery actions
+# nao o religam. O finally sobe o servico de volta em todos os casos.
+$parou = $false; $editou = $false; $erroInicio = $null
+try {
+    # --- parar antes de editar -------------------------------------------
+    if (-not $NoRestart -and -not $simulando) {
+        $log += '--- parando o RustDesk ---'
+        $parou = $true   # antes da chamada: uma parada que estoura o prazo ainda pode se completar
+        $log += Stop-RustDeskClean
+    } elseif ($simulando) {
+        $log += '--- (WhatIf) o RustDesk seria parado aqui ---'
     }
-    $r = Set-TomlOption -Path $target.Arquivo -Options $options -WhatIf:$simulando
-    $r.Actions | ForEach-Object { $log += "  $_" }
-    $log += "  alterado: $($r.Changed)"
-}
 
-# --- editar os DOIS RustDesk_local.toml (LocalConfig) -----------------
-# Mesmo par usuario/servico, arquivo diferente. Ao contrario do RustDesk2.toml,
-# e criado aqui quando falta: numa maquina zerada o RustDesk demora a grava-lo
-# (no perfil do servico pode nem chegar a isso) e todo campo do LocalConfig tem
-# valor padrao, entao um arquivo so com [options] e valido.
-if ($localOptions.Count -gt 0) {
+    # --- editar as duas configs ------------------------------------------
     foreach ($target in @(
-        @{ Nome = 'USUARIO'; Arquivo = $paths.UserLocalConfig },
-        @{ Nome = 'SERVICO'; Arquivo = $paths.ServiceLocalConfig }
+        @{ Nome = 'USUARIO'; Arquivo = $paths.UserConfig },
+        @{ Nome = 'SERVICO'; Arquivo = $paths.ServiceConfig }
     )) {
-        $log += "--- RustDesk_local.toml do $($target.Nome): $($target.Arquivo) ---"
-        $criar = -not (Test-Path -LiteralPath $target.Arquivo)
-        if ($criar) {
-            if ($simulando) {
-                $log += '  [SIMULACAO] arquivo nao existe - seria criado'
-                continue
-            }
-            New-Item -ItemType File -Path $target.Arquivo -Force | Out-Null
-            $log += '  arquivo nao existia - criado'
+        $log += "--- config do $($target.Nome): $($target.Arquivo) ---"
+        if (-not (Test-Path -LiteralPath $target.Arquivo)) {
+            # o arquivo so nasce depois que o RustDesk roda uma vez naquele perfil
+            $log += '  ARQUIVO NAO EXISTE. Abra o RustDesk uma vez (usuario) ou deixe o servico'
+            $log += '  rodar alguns segundos (servico) para ele ser criado, e repita este passo.'
+            continue
         }
-        $r = Set-TomlOption -Path $target.Arquivo -Options $localOptions -NoBackup:$criar -WhatIf:$simulando
+        $r = Set-TomlOption -Path $target.Arquivo -Options $options -WhatIf:$simulando
         $r.Actions | ForEach-Object { $log += "  $_" }
         $log += "  alterado: $($r.Changed)"
     }
-}
 
-# --- subir de novo ----------------------------------------------------
+    # --- editar os DOIS RustDesk_local.toml (LocalConfig) -----------------
+    # Mesmo par usuario/servico, arquivo diferente. Ao contrario do RustDesk2.toml,
+    # e criado aqui quando falta: numa maquina zerada o RustDesk demora a grava-lo
+    # (no perfil do servico pode nem chegar a isso) e todo campo do LocalConfig tem
+    # valor padrao, entao um arquivo so com [options] e valido.
+    if ($localOptions.Count -gt 0) {
+        foreach ($target in @(
+            @{ Nome = 'USUARIO'; Arquivo = $paths.UserLocalConfig },
+            @{ Nome = 'SERVICO'; Arquivo = $paths.ServiceLocalConfig }
+        )) {
+            $log += "--- RustDesk_local.toml do $($target.Nome): $($target.Arquivo) ---"
+            $criar = -not (Test-Path -LiteralPath $target.Arquivo)
+            if ($criar) {
+                if ($simulando) {
+                    $log += '  [SIMULACAO] arquivo nao existe - seria criado'
+                    continue
+                }
+                New-Item -ItemType File -Path $target.Arquivo -Force | Out-Null
+                $log += '  arquivo nao existia - criado'
+            }
+            $r = Set-TomlOption -Path $target.Arquivo -Options $localOptions -NoBackup:$criar -WhatIf:$simulando
+            $r.Actions | ForEach-Object { $log += "  $_" }
+            $log += "  alterado: $($r.Changed)"
+        }
+    }
+
+    $editou = $true
+} finally {
+    # --- subir de novo ---------------------------------------------------
+    if ($parou) {
+        $log += '--- iniciando o RustDesk ---'
+        # sem deixar a excecao sair daqui: ela esconderia o erro da edicao
+        try {
+            $log += Start-RustDeskClean
+            $log += Start-RustDeskUI
+        } catch {
+            $erroInicio = $_.Exception.Message
+            $log += "FALHA: $erroInicio"
+        }
+    }
+    # o log so sai no fim do script, e um erro nao chega la
+    if (-not $editou -or $erroInicio) { $log | ForEach-Object { Write-Host "  $_" } }
+}
+if ($erroInicio) { throw $erroInicio }
+
 if ($simulando) {
     $log += '--- (WhatIf) o RustDesk seria reiniciado aqui ---'
     $log += 'nada foi gravado e o servico nao foi tocado.'
-} elseif (-not $NoRestart) {
-    $log += '--- iniciando o RustDesk ---'
-    $log += Start-RustDeskClean
-    $log += Start-RustDeskUI
-} else {
+} elseif ($NoRestart) {
     $log += 'AVISO: -NoRestart usado. O servico so aplica as mudancas apos reiniciar.'
 }
 

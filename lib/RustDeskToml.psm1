@@ -69,12 +69,70 @@ function Get-TomlOption {
     )
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
 
-    foreach ($line in @(Get-Content -LiteralPath $Path)) {
-        if ($line -match "^\s*$([regex]::Escape($Key))\s*=\s*'?([^']*)'?\s*$") {
-            return $Matches[1]
+    # -Encoding UTF8: sem ele o PowerShell 5.1 le ANSI e um valor com acento
+    # apareceria diferente do que foi gravado.
+    foreach ($line in @(Get-Content -LiteralPath $Path -Encoding UTF8)) {
+        if ($line -match "^\s*$([regex]::Escape($Key))\s*=\s*(.*?)\s*$") {
+            return (ConvertFrom-TomlLiteral -Literal $Matches[1])
         }
     }
     return $null
+}
+
+function ConvertFrom-TomlLiteral {
+    <#
+    .SYNOPSIS
+        Valor de uma linha 'chave = valor', como texto e sem aspas nem escapes.
+    .DESCRIPTION
+        O RustDesk grava 'texto', e "texto" quando o valor tem apostrofo. O que
+        nao for string (true, 123, [1, 2]) volta como esta.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Literal)
+
+    if ($Literal -match "^'''(.*)'''$")          { return $Matches[1] }
+    if ($Literal -match "^'([^']*)'\s*(?:#.*)?$") { return $Matches[1] }
+    if ($Literal -notmatch '^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$') { return $Literal }
+
+    $simples = @{ b = "`b"; t = "`t"; n = "`n"; f = "`f"; r = "`r" }
+    $sb = New-Object System.Text.StringBuilder
+    $ultimo = 0
+    $corpo = $Matches[1]
+    foreach ($m in [regex]::Matches($corpo, '\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))')) {
+        [void]$sb.Append($corpo, $ultimo, $m.Index - $ultimo)
+        $hex = $m.Groups[1].Value + $m.Groups[2].Value
+        $c   = $m.Groups[3].Value
+        if ($hex)                          { [void]$sb.Append([char]::ConvertFromUtf32([Convert]::ToInt32($hex, 16))) }
+        elseif ($simples.ContainsKey($c))  { [void]$sb.Append($simples[$c]) }
+        else                               { [void]$sb.Append($c) }
+        $ultimo = $m.Index + $m.Length
+    }
+    [void]$sb.Append($corpo, $ultimo, $corpo.Length - $ultimo)
+    return $sb.ToString()
+}
+
+function ConvertTo-TomlOptionLiteral {
+    <#
+    .SYNOPSIS
+        Literal de uma opcao do RustDesk: aspas simples, como ele grava.
+    .DESCRIPTION
+        String entre aspas simples nao tem escape no TOML: um apostrofo no valor
+        ('Microfone (D'Angelo)') a encerraria no meio, e um RustDesk2.toml
+        invalido e trocado inteiro pelo padrao. Nesses casos vai a forma com
+        aspas duplas.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$Value)
+
+    if ($Value -match "['\x00-\x1F\x7F]") { return (ConvertTo-TomlLiteral -Value $Value) }
+    return "'$Value'"
+}
+
+function Get-TomlDisplayPath {
+    # O nome de peers\<id>.toml E o ID de outra maquina, e a saida dos scripts e
+    # colada em issue. Vale para as mensagens e para o que o -WhatIf imprime.
+    param([Parameter(Mandatory)][string]$Path)
+    return ($Path -replace '([\\/]peers[\\/])[^\\/]+(\.toml)', '$1<id>$2')
 }
 
 function Set-TomlOption {
@@ -84,7 +142,8 @@ function Set-TomlOption {
 
     .PARAMETER Options
         Hashtable chave -> valor. Os valores sao gravados entre aspas simples,
-        que e como o RustDesk escreve as opcoes.
+        que e como o RustDesk escreve as opcoes; com apostrofo ou caractere de
+        controle, entre aspas duplas com escape.
 
     .OUTPUTS
         PSCustomObject com Path, Changed (bool), BomRemoved (bool) e Actions.
@@ -130,7 +189,7 @@ function Set-TomlOption {
     }
 
     foreach ($key in $Options.Keys) {
-        $newLine = "$key = '$($Options[$key])'"
+        $newLine = "$key = $(ConvertTo-TomlOptionLiteral -Value $Options[$key])"
         $found   = -1
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -match "^\s*$([regex]::Escape($key))\s*=") { $found = $i; break }
@@ -150,10 +209,10 @@ function Set-TomlOption {
     if ($changed) {
         # o backup vive aqui dentro de proposito: -WhatIf nao pode tocar no
         # disco, e backup de arquivo que nao vai mudar so gera lixo
-        if ($PSCmdlet.ShouldProcess($Path, "gravar $(Split-Path $Path -Leaf)")) {
+        if ($PSCmdlet.ShouldProcess((Get-TomlDisplayPath $Path), "gravar $(Split-Path (Get-TomlDisplayPath $Path) -Leaf)")) {
             if (-not $NoBackup) {
-                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force
-                $actions += "backup: $Path.bak"
+                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force -ErrorAction Stop
+                $actions += "backup: $(Get-TomlDisplayPath $Path).bak"
             }
             Write-TomlFile -Path $Path -Lines $lines.ToArray()
         }
@@ -189,8 +248,16 @@ function ConvertTo-TomlLiteral {
         return [string]::Format([cultureinfo]::InvariantCulture, '{0}', $Value)
     }
 
-    $escapado = ([string]$Value).Replace('\', '\\').Replace('"', '\"')
-    return '"' + $escapado + '"'
+    # Caractere de controle cru dentro de aspas e TOML invalido.
+    $curtos = @{ 8 = '\b'; 9 = '\t'; 10 = '\n'; 12 = '\f'; 13 = '\r'; 34 = '\"'; 92 = '\\' }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in ([string]$Value).ToCharArray()) {
+        $n = [int]$ch
+        if     ($curtos.ContainsKey($n))         { [void]$sb.Append($curtos[$n]) }
+        elseif ($n -lt 32 -or $n -eq 127)        { [void]$sb.Append(('\u{0:X4}' -f $n)) }
+        else                                     { [void]$sb.Append($ch) }
+    }
+    return '"' + $sb.ToString() + '"'
 }
 
 function Get-TomlSectionValue {
@@ -211,7 +278,7 @@ function Get-TomlSectionValue {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
 
     $atual = ''
-    foreach ($line in @(Get-Content -LiteralPath $Path)) {
+    foreach ($line in @(Get-Content -LiteralPath $Path -Encoding UTF8)) {
         if ($line -match '^\s*\[([^\]]+)\]\s*$') { $atual = $Matches[1].Trim(); continue }
         if ($atual -eq $Section -and $line -match "^\s*$([regex]::Escape($Key))\s*=\s*(.+?)\s*$") {
             return $Matches[1]
@@ -329,7 +396,7 @@ function Set-TomlSectionValue {
             }
             # arquivo novo nao tem o que preservar
             if (-not $NoBackup -and $existe) {
-                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force
+                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force -ErrorAction Stop
                 $actions += "backup: $Path.bak"
             }
             Write-TomlFile -Path $Path -Lines $lines.ToArray()
@@ -409,10 +476,10 @@ function Set-TomlTopLevelValue {
     $changed = ($newText -ne $original)
 
     if ($changed) {
-        if ($PSCmdlet.ShouldProcess($Path, "gravar $newLine")) {
+        if ($PSCmdlet.ShouldProcess((Get-TomlDisplayPath $Path), "gravar $newLine")) {
             if (-not $NoBackup) {
-                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force
-                $actions += "backup: $Path.bak"
+                Copy-Item -LiteralPath $Path -Destination "$Path.bak" -Force -ErrorAction Stop
+                $actions += "backup: $(Get-TomlDisplayPath $Path).bak"
             }
             Write-TomlFile -Path $Path -Lines $lines.ToArray()
         }

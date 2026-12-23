@@ -28,11 +28,18 @@ em prosa foi lido. Não trate as duas metades com a mesma confiança.
 | Config do usuário | `%APPDATA%\RustDesk\config\RustDesk2.toml` | `~/.config/rustdesk/RustDesk2.toml` |
 | Config do Herdr | `%APPDATA%\herdr\config.toml` | `~/.config/herdr/config.toml` |
 | Autostart do Herdr | tarefa agendada `HerdrServer` | systemd **user unit** `herdr-server.service` |
-| Acesso sem sessão | limitado — Terminal exige sessão de console | exige `loginctl enable-linger` (Herdr) e X11 (RustDesk) |
+| Acesso sem sessão | limitado — Terminal exige sessão de console | exige `loginctl enable-linger` (Herdr) e captura DRM ou X11 (RustDesk) |
 
-**As duas configs do RustDesk existem no Linux também**, com a mesma armadilha: o serviço
-roda como `root` e lê a config de `root`; sua sessão gráfica lê a sua. Editar uma não
-sincroniza a outra.
+**As duas configs do RustDesk existem no Linux também, mas aqui elas se sincronizam** — ao
+contrário do Windows. O processo `--server` da sua sessão, ao subir, importa `RustDesk.toml` e
+`RustDesk2.toml` do `root` por cima dos seus (se os do `root` não estiverem vazios) e depois
+manda de volta o que mudar na sua sessão
+([`sync_and_watch_config_dir`](https://github.com/rustdesk/rustdesk/blob/1.5.5/src/server.rs#L869-L975)).
+Na prática, com o serviço parado, **o arquivo do `root` é o que vale**: uma edição só no do
+usuário some na subida.
+
+O `RustDesk_local.toml` fica **fora** dessa sincronia. É nele que vão as chaves de
+`config/local.psd1`, em `~/.config/rustdesk/RustDesk_local.toml`.
 
 ---
 
@@ -49,12 +56,16 @@ registrando o SHA-256 antes de executar, como no lado Windows), escreve o `confi
 
 Duas diferenças em relação ao Windows que vale saber:
 
-- **A versão estável é maior.** No Linux o canal estável entrega **0.8.0**; no Windows o
-  Herdr ainda é *preview-only* (0.7.2 na máquina de referência).
-- **O som funciona.** O bug do player descrito no README é específico do Windows (ele
-  spawna um `powershell.exe` com `System.Windows.Media.MediaPlayer`). No Linux não há
-  motivo para manter `[ui.sound] enabled = false`, e por isso o script **não** escreve essa
-  chave — ao contrário do `config/herdr.psd1`.
+- **O canal estável é o mesmo.** O Herdr publica a versão estável para Linux, macOS e Windows;
+  uma instalação antiga do Windows pode ter ficado no canal *preview*
+  (`herdr channel set stable` troca).
+- **O som fica ligado.** O defeito do player descrito no README era só do Windows. No Linux não
+  há motivo para `[ui.sound] enabled = false`, e por isso o script **não** escreve essa chave —
+  ao contrário do `config/herdr.psd1`.
+
+O `config.toml` gerado liga `pane_history`, que **grava em disco o que aparece nos panes**,
+segredos inclusive. Se isso incomoda, troque para `false`; o README explica em
+[Configuração recomendada](../README.md#configuração-recomendada).
 
 ### O passo que exige root: `linger`
 
@@ -87,17 +98,26 @@ systemctl status rustdesk
 Há também `.rpm`, AppImage e Flatpak. Os pacotes nativos são os recomendados pela
 documentação oficial.
 
-### Aplicar as opções nas duas configs
+### Aplicar as opções
 
-As mesmas chaves de `config/default.psd1` valem aqui. O serviço **não** recarrega a config
-sozinho — pare, edite, suba:
+As mesmas chaves de `config/default.psd1` valem aqui. Com o serviço no ar e a sua sessão
+aberta, a linha de comando aplica uma chave por vez:
+
+```bash
+sudo rustdesk --option approve-mode password
+sudo rustdesk --option approve-mode             # sem valor, lê de volta
+```
+
+Para editar o arquivo, pare o serviço e mexa no do `root` — o da sua sessão é substituído por
+ele quando o serviço sobe:
 
 ```bash
 sudo systemctl stop rustdesk
-sudo -e /root/.config/rustdesk/RustDesk2.toml   # config do serviço
-$EDITOR ~/.config/rustdesk/RustDesk2.toml       # config da sua sessão
+sudo -e /root/.config/rustdesk/RustDesk2.toml
 sudo systemctl start rustdesk
 ```
+
+As chaves de `config/local.psd1` vão no `[options]` de `~/.config/rustdesk/RustDesk_local.toml`.
 
 Mantenha o formato nativo: **UTF-8 sem BOM, quebras LF**, valores entre aspas simples na
 seção `[options]`. É a mesma exigência do Windows.
@@ -116,12 +136,20 @@ roda. Definir pela interface não expõe nada.
 No Windows o problema é o Terminal sem sessão de console. **No Linux o problema é o
 Wayland.**
 
-- **Acesso à tela de logon exige X11.** Com Wayland, não funciona.
-- Para usar X11 no GDM, descomente `WaylandEnable=false` em `/etc/gdm3/custom.conf`
-  (ou `/etc/gdm/custom.conf`, conforme a distro) e reinicie.
+- **Tela de logon com Wayland exige a captura DRM**, que existe desde a 1.5.4 e vem desligada.
+  Ligue em *Settings → General → Use DRM screen capture*, ou com
+  `sudo rustdesk --option allow-drm-capture Y`. Exige o pacote nativo com o serviço rodando e
+  pode não funcionar em todo hardware
+  ([documentação oficial](https://rustdesk.com/docs/en/client/linux/)).
+- **Sem ela, a tela de logon só é alcançável em X11.** Onde o GDM ainda oferece Xorg (Ubuntu
+  24.04 LTS, por exemplo), descomente `WaylandEnable=false` em `/etc/gdm3/custom.conf` (ou
+  `/etc/gdm/custom.conf`, conforme a distro) e reinicie.
+- **GNOME 50 e KDE Plasma 6.8 em diante não têm mais sessão X11.** Ali a captura DRM é o único
+  caminho, e `WaylandEnable=false` não ajuda.
 - O **modo headless** do RustDesk no Linux requer um ambiente gráfico instalado, servidor
   Xorg e GDM — não é "sem gráfico nenhum".
-- `allow-logon-screen-password` existe a partir do cliente **1.4.7**.
+- O que libera a senha na tela de logon é `approve-mode = 'password'` com a senha permanente.
+  `allow-logon-screen-password` não tem efeito no cliente oficial.
 
 Em SELinux (Fedora, RHEL), erros `avc: denied` pedem ajuste de política — a documentação
 oficial do RustDesk cobre o caso.
@@ -134,8 +162,17 @@ Registrado como trabalho conhecido, não como promessa:
 
 - Um `setup.sh` equivalente ao `Setup.ps1`, cobrindo o RustDesk (instalação, unit,
   as duas configs, verificação).
-- Watchdog: no Linux o `Restart=on-failure` da unit já cobre quedas; falta o equivalente
-  da vigilância de `stop-service = 'Y'`.
+- Watchdog: a [unit oficial](https://github.com/rustdesk/rustdesk/blob/1.5.5/res/rustdesk.service)
+  **não tem `Restart=`**, então uma queda do serviço deixa a máquina inacessível até alguém o
+  iniciar. Dá para cobrir isso com um drop-in (`sudo systemctl edit rustdesk`):
+
+  ```ini
+  [Service]
+  Restart=on-failure
+  RestartSec=5
+  ```
+
+  Falta ainda o equivalente da vigilância de `stop-service = 'Y'`.
 - Verificação automatizada (`Test-RustDeskSetup.ps1` não tem par aqui).
 - Validação real numa máquina Linux com ambiente gráfico — o teste do Herdr rodou em WSL,
   que não tem display e portanto não exercita nada do RustDesk.

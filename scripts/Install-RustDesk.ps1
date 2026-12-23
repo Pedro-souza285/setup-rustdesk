@@ -13,7 +13,12 @@
 .PARAMETER Version
     Sobrepoe a versao fixada. Use 'latest' para resolver a ultima release
     estavel na hora - conveniente, mas sem verificacao de hash, porque nao ha
-    hash fixado para uma versao que so se conhece em tempo de execucao.
+    hash fixado para uma versao que so se conhece em tempo de execucao. O mesmo
+    vale para uma versao diferente da fixada: sem -Sha256, so a assinatura
+    Authenticode e conferida, e o log avisa.
+
+.PARAMETER Sha256
+    SHA-256 do .msi da versao pedida em -Version.
 
 .NOTES
     Exige Administrador.
@@ -27,7 +32,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipInstall,   # so registra/valida o servico, nao baixa nada
-    [string]$Version
+    [string]$Version,
+    [string]$Sha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,8 +43,7 @@ Assert-Elevated
 $log = @()
 
 $paths = Get-RustDeskPaths
-$pin   = Get-RustDeskPin
-if ($Version) { $pin.Version = $Version }
+$pin   = Resolve-RustDeskPin -Pin (Get-RustDeskPin) -Version $Version -Sha256 $Sha256
 
 # --- 1) instalar o binario -------------------------------------------
 if ($paths.Installed) {
@@ -50,7 +55,7 @@ if ($paths.Installed) {
     $atual = Get-RustDeskVersion -Exe $paths.Exe
     if ($atual -and $pin.Version -ne 'latest' -and $atual -ne $pin.Version) {
         $log += "  AVISO: versao instalada ($atual) difere da fixada ($($pin.Version))."
-        $log += '  Para alinhar: desinstale o RustDesk e rode .\Setup.ps1 -Install de novo.'
+        $log += '  Para alinhar sem perder ID e senha: .exe oficial com --update (veja o README).'
         $log += '  Ou fixe a versao atual em config/version-custom.psd1.'
     } elseif ($atual) {
         $log += "  versao: $atual (bate com o pin)"
@@ -60,68 +65,80 @@ if ($paths.Installed) {
 } else {
     if ($pin.Version -eq 'latest') {
         $pin.Version = Resolve-RustDeskLatestVersion
-        $log += "versao 'latest' resolvida para $($pin.Version) - sem verificacao de hash"
-        $pin.Sha256 = ''
+        $log += "versao 'latest' resolvida para $($pin.Version)"
+    }
+    if (-not $pin.Sha256) {
+        $log += "AVISO: sem SHA-256 para a versao $($pin.Version) - so a assinatura do instalador sera conferida."
+        $log += '  Para conferir tambem o hash: .\scripts\Install-RustDesk.ps1 -Version X -Sha256 <hash>'
     }
 
     $url = $pin.UrlTemplate -f $pin.Version
-    $msi = Join-Path ([System.IO.Path]::GetTempPath()) "rustdesk-$($pin.Version)-x86_64.msi"
+    # Em Program Files, nao no TEMP: la o proprio usuario, sem elevacao, trocaria
+    # o .msi entre a conferencia e o msiexec elevado.
+    $msiDir = Join-Path $paths.SystemDir "download-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $msiDir -Force | Out-Null
+    $msi = Join-Path $msiDir "rustdesk-$($pin.Version)-x86_64.msi"
+    $guardarMsi = $false
 
-    $log += "baixando RustDesk $($pin.Version)..."
-    $log += "  $url"
     try {
-        # o ProgressPreference derruba a velocidade do Invoke-WebRequest em
-        # ordens de grandeza quando ha barra de progresso para desenhar
-        $pp = $ProgressPreference
-        $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
-    } catch {
-        throw "falha ao baixar $url : $($_.Exception.Message)"
-    } finally {
-        $ProgressPreference = $pp
-    }
+        $log += "baixando RustDesk $($pin.Version)..."
+        $log += "  $url"
+        try {
+            # o ProgressPreference derruba a velocidade do Invoke-WebRequest em
+            # ordens de grandeza quando ha barra de progresso para desenhar
+            $pp = $ProgressPreference
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
+        } catch {
+            throw "falha ao baixar $url : $($_.Exception.Message)"
+        } finally {
+            $ProgressPreference = $pp
+        }
 
-    $tam = (Get-Item -LiteralPath $msi).Length
-    $log += "  baixado: $([math]::Round($tam / 1MB, 1)) MB"
+        $tam = (Get-Item -LiteralPath $msi).Length
+        $log += "  baixado: $([math]::Round($tam / 1MB, 1)) MB"
 
-    # --- verificacao antes de executar qualquer coisa ---
-    if ($pin.Sha256) {
-        $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
-        if ($hash -ne $pin.Sha256.ToUpperInvariant()) {
-            Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
-            throw @"
-SHA-256 do instalador nao bate com o fixado em config/version.psd1.
+        # --- verificacao antes de executar qualquer coisa ---
+        if ($pin.Sha256) {
+            $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+            if ($hash -ne $pin.Sha256.ToUpperInvariant()) {
+                throw @"
+SHA-256 do instalador nao bate com o esperado (config/version.psd1 ou -Sha256).
   esperado: $($pin.Sha256.ToUpperInvariant())
   obtido:   $hash
 O arquivo foi apagado sem ser executado. Se voce acabou de trocar a versao no
 config, atualize tambem o Sha256.
 "@
+            }
+            $log += '  SHA-256 confere'
         }
-        $log += '  SHA-256 confere com o pin'
-    }
 
-    $sig = Get-AuthenticodeSignature -LiteralPath $msi
-    if ($sig.Status -ne 'Valid') {
-        Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
-        throw "assinatura do instalador invalida ($($sig.Status)). O arquivo foi apagado sem ser executado."
-    }
-    if ($pin.SignerSubject -and $sig.SignerCertificate.Subject -notlike "*$($pin.SignerSubject)*") {
-        Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
-        throw @"
+        $sig = Get-AuthenticodeSignature -LiteralPath $msi
+        if ($sig.Status -ne 'Valid') {
+            throw "assinatura do instalador invalida ($($sig.Status)). O arquivo foi apagado sem ser executado."
+        }
+        if ($pin.SignerSubject -and $sig.SignerCertificate.Subject -notlike "*$($pin.SignerSubject)*") {
+            throw @"
 instalador assinado por quem nao se esperava.
   esperado conter: $($pin.SignerSubject)
   obtido:          $($sig.SignerCertificate.Subject)
 O arquivo foi apagado sem ser executado.
 "@
-    }
-    $log += "  assinatura valida: $($sig.SignerCertificate.Subject)"
+        }
+        $log += "  assinatura valida: $($sig.SignerCertificate.Subject)"
 
-    $log += '  instalando em modo silencioso...'
-    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
-    if ($p.ExitCode -ne 0) {
-        throw "msiexec retornou codigo $($p.ExitCode). O .msi ficou em $msi para diagnostico."
+        $log += '  instalando em modo silencioso...'
+        $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+        # 3010 e 1641 sao sucesso com reinicio pendente.
+        if ($p.ExitCode -in 3010, 1641) {
+            $log += "  AVISO: instalado, mas o Windows pede reinicio (msiexec $($p.ExitCode)). Reinicie quando puder."
+        } elseif ($p.ExitCode -ne 0) {
+            $guardarMsi = $true
+            throw "msiexec retornou codigo $($p.ExitCode). O .msi ficou em $msi para diagnostico."
+        }
+    } finally {
+        if (-not $guardarMsi) { Remove-Item -LiteralPath $msiDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
-    Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
 
     Start-Sleep -Seconds 5
     $paths = Get-RustDeskPaths

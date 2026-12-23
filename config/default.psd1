@@ -13,12 +13,10 @@
     # o default pode mudar entre versoes.
     'enable-terminal'                  = 'Y'
 
-    # Permite autenticar na tela de logon/bloqueio. Sem isso ha relatos de a
-    # conexao travar em "Waiting for remote approval" com a maquina bloqueada.
-    'allow-logon-screen-password'      = 'Y'
-
     # Autenticacao por senha permanente, sem depender de alguem clicar
-    # "aceitar" na ponta remota - impossivel com a tela bloqueada.
+    # "aceitar" na ponta remota - impossivel com a tela bloqueada. E o que
+    # libera a tela de logon/bloqueio. A chave 'allow-logon-screen-password' nao
+    # entra aqui: o cliente oficial so a le de build personalizado (custom.txt).
     'verification-method'              = 'use-permanent-password'
     'approve-mode'                     = 'password'
 

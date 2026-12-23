@@ -33,6 +33,9 @@
     # --- caminho de rede ---------------------------------------------
     # Deixe o RustDesk tentar conexao direta antes de cair no relay. Estas
     # chaves ficam no LocalConfig (RustDesk_local.toml), nao no RustDesk2.toml.
+    # So valem para QUEM CONECTA (src/client.rs): na maquina acessada nao mudam
+    # nada. O 'Y' explicito pesa com servidor proprio, onde UDP e IPv6 ausentes
+    # equivalem a 'N' (get_local_option, em src/common.rs).
     # TCP e UDP cobrem redes que bloqueiam um dos transportes; IPv6 evita
     # NAT quando a rede oferece um endereco global utilizavel.
     'enable-tcp-punch'    = 'Y'
