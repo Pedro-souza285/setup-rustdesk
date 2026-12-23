@@ -657,7 +657,7 @@ Dois pontos que vieram da mesma revisão e só uma máquina responde:
 
 ---
 
-## 14. O setup de macOS nunca foi usado para conectar
+## 14. O setup de macOS: falta tela bloqueada, login e bateria
 
 Escrito em 2026-12-22. No mesmo dia o `tests/macos/real.sh` rodou nos runners do GitHub (macOS 26.7,
 Intel e Apple Silicon), que são descartáveis: `--all` com senha, segunda rodada sem mudança de ID
@@ -665,17 +665,33 @@ nem de senha, serviço descarregado e religado por `--install --configure`, e `-
 de volta ao valor anterior. Tudo passou, inclusive assinatura, notarização e o Herdr no ar pelo
 LaunchAgent. Para repetir: Actions > CI > *Run workflow*.
 
-**Falta**, porque runner não tem tampa, permissões concedidas nem outro aparelho. Faça a primeira
-rodada com acesso físico ao Mac:
+Em **2026-12-23** rodou num Mac de uso real (MacBook Pro Intel, macOS 26.7, gerenciado por MDM, sem
+FileVault):
+
+| O quê | Resultado |
+|---|---|
+| `--all --password` | Verificação sem `[FALHA]`. O MDM não bloqueou o serviço, as permissões nem o firewall |
+| Conceder as permissões | O `--server` saiu com código 0 e o `launchd` não o religou; só a janela atendia. **Corrigido**: `--permissions` espera e religa. A correção foi testada só com comandos falsos |
+| Conexão de outro aparelho | Sessão aberta e privacy mode ligado, no log. Imagem, teclado e mouse pelo relato de quem testou |
+| Tampa fechada na tomada, com sessão | A sessão seguiu, `AppleClamshellState = Yes` e nenhuma entrada em repouso |
+| Terminal | `whoami` devolveu o usuário da sessão, pelo relato. O log não mostra conexão do tipo Terminal: pode ter sido um terminal aberto dentro da tela remota |
+
+Depois disso o `--install` passou a gravar `KeepAlive=true` no LaunchAgent, para o `launchd` religar
+também na saída 0. **Provado em 2026-12-23** pelo `real.sh` nos runners Intel e Apple Silicon: servidor
+encerrado com código 0 volta em 1 segundo, com e sem a janela aberta. Falta ver isso ao conceder a
+permissão num Mac de uso real, e um logout de verdade. Se algum falhar, o plano B é um LaunchAgent
+próprio que só dá `kickstart`, sem `-k`, com o job carregado e parado.
+
+Quem testou deu o restante por aceito, mas sem execução registrada. Continua **sem prova**:
 
 | O quê | O que conferir |
 |---|---|
-| Conexão de outro aparelho | Imagem, teclado, mouse e Terminal com a tela desbloqueada e depois bloqueada |
-| Logout e reinício | Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
-| Tampa fechada | Na tomada; na bateria com sessão; na bateria sem sessão (tem que dormir). O log é `/Library/Application Support/setup-rustdesk/lid-guard.log` |
+| Conectar com a tela já bloqueada | `Ctrl+Cmd+Q`, encerrar a sessão, conectar de novo: imagem, teclado e Terminal |
+| Terminal do RustDesk | Conexão do tipo Terminal, com a tela desbloqueada e bloqueada |
+| Logout e reinício | O `KeepAlive=true` não atrapalha o logout. Mesmo ID e mesma senha na tela de login. No Terminal de lá, `id -un`: o esperado é `root` |
+| Tampa fechada na bateria | Com sessão fica acordado; sem sessão tem que dormir. O log é `/Library/Application Support/setup-rustdesk/lid-guard.log` |
 | "Parar serviço" na interface | A verificação acusa e `--install --configure` religa (no runner o serviço foi parado por `launchctl`, não pela interface) |
 | Herdr | Depois de um login de verdade, `herdr` abre e conecta; o alerta de acesso a Documentos aparece em nome de quem |
-| Mac gerenciado (MDM) | Se a política bloqueia os serviços ou as permissões |
 
 ---
 

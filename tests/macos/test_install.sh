@@ -21,6 +21,7 @@ mk_app() {
 for p in LaunchDaemons/com.carriez.RustDesk_service LaunchAgents/com.carriez.RustDesk_server; do
   plutil -create xml1 "$SRD_ROOT/Library/$p.plist"
 done
+plutil -insert KeepAlive -json '{"SuccessfulExit":false,"AfterInitialDemand":false}' "$SRD_ROOT/Library/$p.plist"
 SVC
   chmod -R go-w "$1"
 }
@@ -54,14 +55,16 @@ world() {
     [ ! -e "$T_DIR/BAD-$t-$r" ]'
   stub launchctl 'j() { echo "$T_DIR/jobs/${1//\//_}"; }
     case "$1" in
-      print) [ -e "$(j "$2")" ] || exit 113; echo "	state = $(cat "$(j "$2")")" ;;
+      print) [ -e "$(j "$2")" ] || exit 113; echo "	state = $(cat "$(j "$2")")"; echo "	pid = 77"
+        [ -e "$T_DIR/sem-props" ] || echo "	properties = $(cat "$(j "$2").ka" 2>/dev/null)runatload" ;;
       enable) rm -f "$(j "$2").off" ;;
       kickstart) echo running > "$(j "$2")" ;;
       bootout) rm -f "$(j "$2")" ;;
       bootstrap) l="$(basename "$3" .plist)"; [ -f "$3" ] && [ ! -e "$(j "$2/$l").off" ] || exit 5
         [ ! -e "$(j "$2/$l")" ] || exit 37
         [ ! -e "$T_DIR/quebra-$l" ] || grep -q velho "$SRD_ROOT/Applications/RustDesk.app/Contents/MacOS/RustDesk" || exit 5
-        echo running > "$(j "$2/$l")"
+        echo running > "$(j "$2/$l")"; rm -f "$(j "$2/$l").ka"
+        [ "$(plutil -extract KeepAlive raw -o - "$3" 2>/dev/null)" != true ] || echo "keepalive | " > "$(j "$2/$l").ka"
         case "$l" in *_service) d=service s=ipc_service ;; *) d="${2#gui/}" s=ipc ;; esac
         [ ! -e "$T_DIR/sem-socket-$l" ] || exit 0
         mkdir -p "$SRD_ROOT/tmp/RustDesk-$d"; cd "$SRD_ROOT/tmp/RustDesk-$d"
@@ -101,7 +104,20 @@ t_novo() {
   called '--proto =https'; called 'releases/download/1.5.5/rustdesk-1.5.5-x86_64.dmg'
   # Dono certo antes de o root executar qualquer coisa do bundle.
   [ "$(grep -n 'chown -R root:wheel' "$CALLS" | head -1 | cut -d: -f1)" -lt "$(grep -n '^service ' "$CALLS" | cut -d: -f1)" ]
+  rd_keepalive; eq 'keepalive | ' "$(cat "$T_DIR/jobs/${A//\//_}.ka")"
   : > "$CALLS"; has 'Nada a fazer' "$(do_install)"; not_called curl; not_called sudo
+}
+# original: plist da sessao como o RustDesk o grava, e o job carregado com ele.
+original() { plutil -replace KeepAlive -json '{"SuccessfulExit":false}' "$AGENT_PLIST"; rm -f "$T_DIR/jobs/${A//\//_}.ka"; }
+t_religa_sempre() {
+  world; load; do_install; original; SRD_WARN=0; verify_install > "$T_DIR/o"; eq 1 "$SRD_WARN"; has 'nao o religa' "$(cat "$T_DIR/o")"
+  # Com sessao aberta corrige so o arquivo; a rodada seguinte recarrega o job.
+  : > "$CALLS"; session; has 'com sessao aberta' "$(do_install)"; rd_keepalive; not_called 'launchctl bootout'; not_called curl
+  SRD_WARN=0; verify_install >/dev/null; eq 1 "$SRD_WARN" '(job antigo)'
+  stub pmset ':'; do_install >/dev/null; called "launchctl bootout $A"; rd_healthy "$UID_C"
+  : > "$CALLS"; has 'Nada a fazer' "$(do_install)"; not_called sudo
+  # Sem a informacao do launchctl nao afirma nada nem recarrega a toa.
+  touch "$T_DIR/sem-props"; SRD_WARN=0; SRD_UNKNOWN=0; verify_install >/dev/null; eq '0 2' "$SRD_WARN $SRD_UNKNOWN"; rd_healthy "$UID_C"
 }
 t_arm() {
   world; load; stub sysctl 'echo 1'; export FAKE_ARCH=arm64; do_install
@@ -193,7 +209,7 @@ t_verify_vazio() {
 }
 t_verify_ok() {
   world; load; do_install; svc_real; : > "$CALLS"; stub profiles 'echo "MDM enrollment: Yes (User Approved)"'
-  verify_install > "$T_DIR/o"; eq 0 "$SRD_FAIL"; eq 0 "$SRD_WARN"; eq 6 "$SRD_PASS"; eq 1 "$SRD_UNKNOWN"
+  verify_install > "$T_DIR/o"; eq 0 "$SRD_FAIL"; eq 0 "$SRD_WARN"; eq 7 "$SRD_PASS"; eq 1 "$SRD_UNKNOWN"
   has MDM "$(cat "$T_DIR/o")"; not_called sudo; eq '' "$(grep '^service ' "$CALLS" || true)"; not_called 'launchctl boot'
 }
 # O link do stub no lugar do binario seria, com razao, reprovado.
@@ -229,7 +245,13 @@ t_undo() {
 t_undo_alheio() {
   world; load; old_install; do_install; undo 0 > "$T_DIR/o"; has 'nao instalou' "$(cat "$T_DIR/o")"
   eq 1.5.5 "$(ver)"; eq running "$(job $D)"; [ -e "$DAEMON_PLIST" ]; [ ! -e "$SUPPORT_DIR" ]
+  eq false "$(plutil -extract KeepAlive.SuccessfulExit raw -o - "$AGENT_PLIST")"; eq running "$(job "$A")"
   prefs; eq 1 "$(rc undo 1)"; [ -e "$USER_PREFS/RustDesk.toml" ]
+}
+t_undo_parado() {
+  # 'Parar servico' apagou os plists: desfazer nao pode recria-los.
+  world; load; old_install; do_install; rm "$DAEMON_PLIST" "$AGENT_PLIST"; undo 0
+  [ ! -e "$AGENT_PLIST" ]; [ ! -e "$DAEMON_PLIST" ]; [ ! -e "$SUPPORT_DIR" ]
 }
 t_undo_nada() { load; undo 0; not_called sudo; }
 t_undo_sessao() { world; load; do_install; session; eq 1 "$(rc undo 0)"; [ -e "$APP" ]; eq running "$(job $D)"; }
@@ -255,6 +277,7 @@ t_purge() {
 OUT="$T_DIR/out"; mkdir "$OUT"; N=100
 par() { N=$((N + 1)); it "$@" > "$OUT/$N" & }
 par 'instala do zero, registra o estado e na segunda vez nao faz nada' t_novo
+par 'religar sempre: acusa, corrige e respeita sessao aberta' t_religa_sempre
 par 'Apple Silicon baixa o aarch64' t_arm
 par 'simulacao mostra URL e nao baixa nem altera' t_dry
 par 'hash errado no download para antes do sudo' t_hash_download
@@ -277,6 +300,7 @@ par 'verificacao acusa cada defeito' t_verify_ruim
 par 'verificacao acusa dono que nao e root' t_verify_dono
 par 'desfazer remove o que instalou e preserva os dados' t_undo
 par 'desfazer nao remove RustDesk que ja existia' t_undo_alheio
+par 'desfazer nao recria servico que o dono parou' t_undo_parado
 par 'desfazer sem nada nao pede sudo' t_undo_nada
 par 'desfazer recusa com sessao aberta' t_undo_sessao
 par 'desfazer em simulacao nao altera' t_undo_dry

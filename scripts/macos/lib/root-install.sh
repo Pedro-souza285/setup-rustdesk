@@ -63,7 +63,7 @@ ri_start() {
   done
   return 1
 }
-ri_ready() { job_running "$1" && [ -S "$2" ]; }
+ri_ready() { [ -S "$2" ] && job_serving "$1" "$2"; }
 ri_wait() {
   local i
   for ((i = 0; i < 60; i++)); do ri_ready "$1" "$2" && return 0; sleep 1; done
@@ -97,6 +97,7 @@ ri_start_all() {
 # NUNCA chame este binario com outro argumento, nem --help: ele subiria o servico.
 ri_write_plists() {
   "$APP_SERVICE_BIN" --write-plists || return 1
+  plutil -replace KeepAlive -bool true "$AGENT_PLIST" || return 1
   plutil -lint -s "$DAEMON_PLIST" "$AGENT_PLIST"
 }
 ri_protect_plists() { chown root:wheel "$DAEMON_PLIST" "$AGENT_PLIST" && chmod 644 "$DAEMON_PLIST" "$AGENT_PLIST"; }
@@ -156,7 +157,7 @@ ri_record() { state_get app_preexisted >/dev/null || state_set app_preexisted "$
 
 # Versao certa ja instalada: acerta dono e servico sem derrubar o que roda.
 ri_repair() {
-  local antes
+  local antes uid velho=0
   # Fecha a escrita antes de conferir: ao contrario, o conferido poderia mudar.
   ri_protect_app "$APP"
   rd_app_signed "$APP" && [ "$(app_version)" = "$1" ] || die 'o app instalado mudou durante a correcao: rode de novo'
@@ -164,8 +165,11 @@ ri_repair() {
   antes="$({ cat "$DAEMON_PLIST" "$AGENT_PLIST" 2>/dev/null || true; } | cksum)"
   ri_write_plists || die 'nao consegui gravar os plists do servico'
   ri_protect_plists
-  if [ "$antes" != "$(cat "$DAEMON_PLIST" "$AGENT_PLIST" | cksum)" ] && ri_loaded "$RI_DAEMON"; then
-    if session_active; then log '[AVISO] os plists estavam diferentes; com sessao aberta, os novos so valem depois de reiniciar'
+  [ "$antes" = "$(cat "$DAEMON_PLIST" "$AGENT_PLIST" | cksum)" ] || velho=1
+  # Plist ja certo, mas job carregado antes dele: --install rodou com sessao aberta.
+  for uid in $2; do ! rd_job_old "$uid" || velho=1; done
+  if [ "$velho" = 1 ] && ri_loaded "$RI_DAEMON"; then
+    if session_active; then log '[AVISO] o servico em uso e anterior a esta correcao; com sessao aberta, ela so vale depois de reiniciar ou de outro --install'
     else ri_stop_all "$2" || die 'o RustDesk em uso nao parou'; fi
   fi
   ri_start_all "$2" || die 'veja Ajustes > Geral > Itens de Inicio: o RustDesk precisa estar permitido'
@@ -236,6 +240,11 @@ root_uninstall() {
     rm -f "$DAEMON_PLIST" "$AGENT_PLIST"
     rm -rf "$APP"
     for sobra in "$APP" "$DAEMON_PLIST" "$AGENT_PLIST"; do [ ! -e "$sobra" ] || die "nao consegui remover $sobra"; done
+  elif [ "$(state_get app_preexisted || true)" = 1 ] && [ -f "$AGENT_PLIST" ] && rd_keepalive; then
+    # So o ajuste nosso volta. Plist ausente e 'Parar servico': nao o recria. Nao
+    # recarrega o job, para nao derrubar um RustDesk que nao e nosso.
+    plutil -replace KeepAlive -json '{"SuccessfulExit":false,"AfterInitialDemand":false}' "$AGENT_PLIST" &&
+      chown root:wheel "$AGENT_PLIST" && chmod 644 "$AGENT_PLIST" || die 'nao consegui devolver o ajuste original do servico'
   fi
   # Por ultimo: e aqui que esta escrito o que ainda falta desfazer.
   rm -rf "$SUPPORT_DIR"

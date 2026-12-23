@@ -5,8 +5,28 @@
 # perm_open <ancora>: abre o painel; sem tela, quem chama ja imprimiu o caminho.
 perm_open() { run open "x-apple.systempreferences:com.apple.preference.security?$1" || warn 'nao consegui abrir o painel: siga o caminho acima'; }
 
+# perm_restart: religa o RustDesk da sessao. Ao conceder a Gravacao de Tela o
+# macOS oferece 'Encerrar e Reabrir': o --server sai com 0 e, no plist oficial, o
+# launchd nao o religa. O --install corrige isso (rd_keepalive), mas um servidor
+# que nao foi encerrado continua sem enxergar a permissao nova.
+perm_restart() {
+  local job; job="gui/$(id -u)/$AGENT_LABEL"
+  if ! launchctl print "$job" >/dev/null 2>&1; then
+    warn 'o servico do RustDesk nao esta carregado nesta sessao: rode --install'; return 0
+  fi
+  if session_active; then
+    warn 'ha uma sessao remota aberta, e religar o RustDesk a derrubaria. Depois dela, rode:'
+    log "  launchctl kickstart -k $job"; return 0
+  fi
+  launchctl kickstart -k "$job" || { log '[ERRO] nao consegui religar o RustDesk'; return 1; }
+  # Com a janela aberta ele cai uma vez, ate ela soltar o socket.
+  sleep 4
+  cfg_agent_ready "$(id -u)" || { log '[ERRO] o RustDesk nao voltou: rode --install'; return 1; }
+  log 'RustDesk religado, ja com as permissoes que voce concedeu'
+}
+
 do_permissions() {
-  local screen=1
+  local screen=1 resposta=''
   if [ -n "${SSH_CONNECTION:-}" ] || [ "$(console_uid)" != "$(id -u)" ]; then screen=0; fi
   cat <<'TXT'
   So voce pode conceder, em Ajustes do Sistema > Privacidade e Seguranca.
@@ -34,6 +54,15 @@ TXT
     perm_open Privacy_Accessibility
   else
     log 'Sem acesso a tela por aqui: abra os paineis no proprio Mac.'
+  fi
+  if [ "$screen" = 1 ] && [ -t 0 ] && ! dry; then
+    printf '\n  Ligue o RustDesk nos dois paineis. Se o macOS pedir para encerrar e reabrir, aceite.\n'
+    # So o Enter confirma: Ctrl-D ou terminal fechado nao e resposta.
+    if read -r -p '  Enter quando terminar (ou "p" para pular) ' resposta && [ "$resposta" != p ]; then
+      perm_restart || return 1
+      log 'Para conferir, abra o RustDesk: a tela inicial mostra a que ainda faltar.'
+      return 0
+    fi
   fi
   cat <<TXT
 

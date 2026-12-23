@@ -229,7 +229,8 @@ o trigger de rede; o item lista o passo a passo de cada um. Peça esses testes a
 construir por cima.
 
 O item **14** é o macOS: a instalação real passou nos runners do GitHub, Intel e Apple Silicon.
-Ninguém ainda conectou num Mac configurado por ele, nem testou tela de login ou tampa.
+Num Mac Intel de uso real, a conexão remota e a tampa fechada na tomada também passaram. **Segue sem
+prova** conectar com a tela já bloqueada, a tela de login, o reinício e a tampa na bateria.
 
 Suporte a Linux: `docs/linux.md`. O Herdr está automatizado e validado; o RustDesk é
 documentação, não código.
@@ -250,6 +251,12 @@ Documentação em `docs/macos.md`. Ao mexer:
 - **`pmset disablesleep` nunca fica ligado sem o `lid-guard.sh`**: ele desliga até o repouso por
   bateria baixa e por calor. Na dúvida o daemon solta.
 - **Sem `comando | grep -q`**: com `pipefail` o SIGPIPE vira falso "não achou". Use `>/dev/null`.
+- **Conceder permissão derruba o servidor do RustDesk.** O macOS o encerra com código 0, e o
+  `KeepAlive` do plist oficial só religa em falha. O `--install` o troca por `true`; não tire. O
+  "Iniciar serviço" do RustDesk regrava o original, e a verificação avisa. O `kickstart -k` do
+  `--permissions` continua preciso: processo antigo não enxerga a permissão nova.
+- **O arquivo do socket não prova servidor no ar**: ele sobrevive ao processo, e a janela pode estar
+  atendendo. Use `job_serving`, que confere o dono.
 - **Permissão do macOS nunca vira `[PASS]`**: não há como conferir. Use `unknown`.
 - Testes: `/bin/bash tests/macos/run.sh`. Comando que altera o sistema tem que nascer falso em
   `sandbox()`, no `lib.sh`. Ao mexer em instalação, serviço, energia ou `--undo`, dispare também o

@@ -269,6 +269,8 @@ As opções de punch ficam em `config/local.psd1` porque pertencem ao `LocalConf
 nem desliga o relay: se o NAT, o firewall ou a rede não permitirem P2P, o RustDesk continua
 usando relay como fallback.
 
+- **Por IP a sessão vai sem cifra** do RustDesk e sem conferir a identidade da máquina, inclusive o
+  que se digita no Terminal. Use só em rede de confiança; fora dela, conecte pelo ID.
 - **Mesma rede:** resolvido, e confirmado na prática — pelo IP local a sessão abre
   visivelmente mais rápido (validado em 2026-08-10).
 - **Pela internet:** exige encaminhar a porta `21118/TCP` no roteador para esta máquina.
@@ -308,8 +310,9 @@ Uma regra **Block** para o RustDesk vence qualquer Allow. Ela é apontada na ver
 
 ### Fluidez durante a sessão: o que depende de quem e do quê
 
-Com a sessão aberta, a qualidade é ajustada sozinha. O host mede o atraso a cada poucos
-segundos e, **acima de 150 ms**, baixa quadros por segundo e taxa de bits até o atraso voltar.
+Com a sessão aberta, a qualidade é ajustada sozinha. O host mede o atraso a cada segundo
+e, quando ele sobe **150 ms acima do normal daquela conexão**, baixa quadros por segundo e taxa de
+bits até o atraso voltar. Um relay distante, com atraso alto mas constante, não é punido.
 Isso é o controle automático de taxa (`enable-abr`). O que o repositório fixa no host:
 
 | Chave | Valor | Por quê |
@@ -329,15 +332,15 @@ O resto é escolhido por **quem conecta**, na barra da sessão, e não pela conf
 | Onde | O quê | Para estabilidade |
 |---|---|---|
 | Qualidade da imagem | *Boa qualidade de imagem* / *Balanceada* / *Otimizar tempo de resposta* | *Balanceada* segura melhor em rede instável; *Otimizar tempo de resposta* sacrifica nitidez |
-| Codec | *Automático* / VP8 / VP9 / AV1 / H.264 / H.265 | *Automático*: negocia o de hardware quando os dois lados têm |
+| Codec | *Automático* / VP8 / VP9 / AV1 / H.264 / H.265 | *Automático*: negocia o de hardware quando os dois lados têm. Acessando um Mac, veja [`docs/macos.md`](docs/macos.md#conexão-mais-rápida) |
 | Monitor de qualidade | *Exibir monitor de qualidade* | Mostra atraso, FPS e taxa ao vivo — é como saber se o gargalo é a rede |
 
 Duas causas de sessão "travando" que nenhuma opção do RustDesk resolve, e que a verificação
 e o diagnóstico passam a mostrar:
 
 - **Upload saturado no host.** A imagem sai pelo upload da máquina acessada. Um cliente de
-  torrent, um backup ou uma sincronização de nuvem enchendo o upload fazem o atraso passar de
-  150 ms, e o controle de taxa derruba a qualidade da sessão. Nesse caso, limite o upload do
+  torrent, um backup ou uma sincronização de nuvem enchendo o upload fazem o atraso subir mais
+  de 150 ms acima do normal, e o controle de taxa derruba a qualidade da sessão. Nesse caso, limite o upload do
   outro programa; o RustDesk não tem como passar na frente dele.
 - **Portas efêmeras esgotadas.** Quando algum programa ocupa as ~16 mil portas dinâmicas, o
   Windows registra `Tcpip` 4266 (UDP) ou 4231 (TCP). Enquanto dura, o RustDesk não abre o
@@ -1302,8 +1305,8 @@ tests/macos/                    testes do macOS, com raiz e comandos falsos
 ## macOS
 
 `./scripts/macos/setup-macos.sh --all --password` instala e configura RustDesk e Herdr em Macs Intel
-e Apple Silicon. O código é novo e **a instalação real ainda não foi executada**: veja o que está
-provado, os limites e como desfazer em [`docs/macos.md`](docs/macos.md).
+e Apple Silicon. A instalação e a conexão remota já foram feitas de verdade num Mac Intel; veja o que
+ainda não está provado, os limites e como desfazer em [`docs/macos.md`](docs/macos.md).
 
 ---
 

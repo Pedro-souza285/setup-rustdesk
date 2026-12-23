@@ -48,7 +48,7 @@ FAKE
   : > "$T_DIR/cli"; printf '%s' "$SECRET" > "$T_DIR/esperada"
   mkdir -p "$ROOT_PREFS"; printf "key_pair = [\n    [\n    1,\n],\n    [2],\n]\n" > "$ROOT_PREFS/RustDesk.toml"
   chmod 600 "$ROOT_PREFS/RustDesk.toml"
-  stub launchctl "case \"\$*\" in 'print gui/$(id -u)/$AGENT_LABEL') printf '\tstate = running\n' ;; *) exit 113 ;; esac"
+  stub launchctl "case \"\$*\" in 'print gui/$(id -u)/$AGENT_LABEL') printf '\tstate = running\n\tpid = 77\n' ;; *) exit 113 ;; esac"
   stub sleep ':'; stub ps ':'
 }
 load() { . "$L/common.sh"; }
@@ -82,7 +82,7 @@ t_sem_agente() {
   fake_app; stub launchctl 'exit 113'; local out rc=0
   out="$(mod do_configure)" || rc=$?; eq 1 "$rc"; has 'nao esta rodando' "$out"; not_called sudo
   # Carregado no launchd, mas sem atender ainda: o CLI cairia no arquivo do root.
-  stub launchctl "printf '\tstate = running\n'"; rm "$SRD_ROOT/tmp/RustDesk-$(id -u)/ipc"
+  stub launchctl "printf '\tstate = running\n\tpid = 77\n'"; rm "$SRD_ROOT/tmp/RustDesk-$(id -u)/ipc"
   eq 1 "$(rc_of mod do_configure)"; not_called sudo
   # O passo de root recusa por conta propria.
   eq 1 "$(rc_of /bin/bash "$T_REPO/scripts/macos/root-helper.sh" options "$SRD_CONF_DIR/default.conf" "$HOME")"
