@@ -342,7 +342,17 @@ if ($task) {
 # Trigger de rede: sem ele, no Wi-Fi, o servico pode passar um intervalo
 # inteiro sem IPv6 depois do boot. Os dois sao MSFT_TaskEventTrigger; o que os
 # distingue e o provider na subscription.
+# Trigger de horario: e ele que repete. Tarefa antiga pendurava a repeticao no
+# boot, e reinstalar deixava a maquina sem passada periodica ate reiniciar.
 if ($task) {
+    $periodico = @($task.Triggers | Where-Object {
+        $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' -and $_.Repetition.Interval
+    })
+    if ($periodico.Count) {
+        Test-Item 'trigger periodico' $true "a cada $($periodico[0].Repetition.Interval)"
+    } else {
+        Test-Item 'trigger periodico' 'aviso' 'a repeticao so vale depois de um boot; reinstale com Setup.ps1 -Watchdog'
+    }
     $eventos = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskEventTrigger' })
     foreach ($gat in @(
         # 'Kernel-Power' e o 507 (saida da espera moderna). Tarefa registrada

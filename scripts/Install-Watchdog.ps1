@@ -73,7 +73,10 @@ $log += "script instalado: $($paths.WatchdogScript)"
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$($paths.WatchdogScript)`""
 
-$trigger = New-ScheduledTaskTrigger -AtStartup
+# A repeticao fica num trigger de HORARIO, nao pendurada no de boot: a do boot so
+# comeca a contar no boot seguinte. Reinstalar o watchdog apagava a contagem em
+# curso e a maquina ficava sem passada periodica ate reiniciar, sem erro nenhum
+# (NextRunTime vazio). O de horario vale desde o registro e continua apos reiniciar.
 # Sem -RepetitionDuration de proposito: Duration vazia significa "repetir
 # indefinidamente" para o Agendador de Tarefas, que e o que se quer aqui.
 #
@@ -84,13 +87,13 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 #    intervalo. (8,42):Duration:P99999999DT23H59M59S"
 # O resultado e uma maquina sem watchdog nenhum - e como o erro nao e
 # terminante, o script seguia adiante dizendo que havia registrado.
-$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) `
-    -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)).Repetition
+$periodico = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($IntervalMinutes) `
+    -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
 
 # Acordar de uma suspensao e um evento, nao um intervalo. Sem este trigger a
 # maquina passa ate $IntervalMinutes inteiros com o servico em estado ruim
 # depois de voltar - o que num notebook acontece varias vezes por dia.
-$triggers = @($trigger)
+$triggers = @((New-ScheduledTaskTrigger -AtStartup), $periodico)
 try {
     $triggers += New-RustDeskResumeTrigger -DelaySeconds 20
     $log += 'trigger de resume adicionado (Power-Troubleshooter 1 e Kernel-Power 507, atraso de 20s)'
@@ -136,7 +139,7 @@ if (Test-Path -LiteralPath $paths.LegacyWatchdogScript) {
     Remove-Item -LiteralPath $paths.LegacyWatchdogScript -Force -ErrorAction SilentlyContinue
     $log += "copia antiga em ProgramData: $(if (Test-Path -LiteralPath $paths.LegacyWatchdogScript) { 'AVISO: nao foi possivel apagar' } else { 'apagada' })"
 }
-$rep = $reg.Triggers[0].Repetition
+$rep = @($reg.Triggers | Where-Object { $_.Repetition.Interval })[0].Repetition
 $dur = if ($rep.Duration) { $rep.Duration } else { 'indefinida' }
 $log += "tarefa '$($paths.TaskName)' registrada: no boot, a cada $IntervalMinutes min, ao acordar e ao conectar na rede, como SYSTEM"
 $log += "  repeticao: intervalo $($rep.Interval), duracao $dur"

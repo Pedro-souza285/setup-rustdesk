@@ -1283,14 +1283,18 @@ function global:Get-NetFirewallApplicationFilter { }
 function global:Get-NetFirewallRule { }
 function global:Get-NetFirewallProfile { [PSCustomObject]@{ Name = 'Domain'; Enabled = 'False' }; [PSCustomObject]@{ Name = 'Private'; Enabled = 'False' }; [PSCustomObject]@{ Name = 'Public'; Enabled = 'False' } }
 function global:New-ScheduledTaskAction { param($Execute, $Argument) [PSCustomObject]@{ Execute = $Execute; Argument = $Argument } }
-function global:New-ScheduledTaskTrigger { [PSCustomObject]@{ Repetition = [PSCustomObject]@{ Interval = 'PT10M'; Duration = $null } } }
+function global:New-ScheduledTaskTrigger {
+    param([switch]$AtStartup, [switch]$Once, [switch]$AtLogOn, $User, $At, $RepetitionInterval)
+    [PSCustomObject]@{ Tipo = $(if ($Once) { 'horario' } else { 'outro' })
+        Repetition = [PSCustomObject]@{ Interval = $(if ($RepetitionInterval) { 'PT10M' }); Duration = $null } }
+}
 function global:New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) [PSCustomObject]@{ RunLevel = $RunLevel; LogonType = $LogonType } }
 function global:New-ScheduledTaskSettingsSet { }
 function global:Get-CimClass { throw 'sem classe de evento' }
 function global:Get-ScheduledTask { return $global:tarefa }
 function global:Register-ScheduledTask {
     param($TaskName, $Action, $Trigger, $Principal)
-    Ev "register $TaskName legado=$(Test-Path -LiteralPath (Join-Path $legado 'rustdesk-watchdog.ps1')) $($Principal.LogonType)/$($Principal.RunLevel) $($Action.Argument)"
+    Ev "register $TaskName legado=$(Test-Path -LiteralPath (Join-Path $legado 'rustdesk-watchdog.ps1')) $($Principal.LogonType)/$($Principal.RunLevel) repete=$(@($Trigger | Where-Object { $_.Repetition.Interval } | ForEach-Object { $_.Tipo }) -join ',') $($Action.Argument)"
     $global:tarefa = [PSCustomObject]@{ TaskName = $TaskName; State = 'Ready'; Triggers = @($Trigger) }
 }
 function global:Start-ScheduledTask { param($TaskName) Ev "task-start $TaskName" }
@@ -1532,6 +1536,8 @@ Ev "legado=$(Test-Path -LiteralPath (Join-Path $legado 'rustdesk-watchdog.ps1'))
     Assert-Equal 0 $r.Codigo $r.Saida
     $reg = @($r.Eventos | Where-Object { $_ -match '^register' })[0]
     Assert-True ($reg -match 'legado=True') 'apagou o script antigo antes de trocar a tarefa'
+    # pendurada no boot, a repeticao so comecaria depois de reiniciar
+    Assert-True ($reg -match ' repete=horario ') "a repeticao nao esta num trigger de horario: $reg"
     Assert-True ($reg -match 'setup-rustdesk.rustdesk-watchdog\.ps1') "a tarefa nao aponta para o lugar novo: $reg"
     Assert-Equal 'legado=False svc=True usr=False' $r.Eventos[-1]
 }
